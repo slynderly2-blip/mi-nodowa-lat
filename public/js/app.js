@@ -801,10 +801,15 @@ async function loadTx(page = 1) {
     if (_txType !== 'all') txs = txs.filter(t => t.type && t.type.startsWith(_txType));
     if (!txs.length) { setHTML('tx-list', '<p class="empty-state">Sin transacciones.</p>'); return; }
     setHTML('tx-list', txs.map(tx => {
-      const credit = tx.to_user === State.user?.username || ['BONUS','BANK_WITHDRAW'].includes(tx.type);
+      const currentUser = State.user?.username?.toLowerCase();
+      const credit = tx.to_user?.toLowerCase() === currentUser || ['BONUS','BANK_WITHDRAW'].includes(tx.type);
+      const counterparty = tx.type === 'TRANSFER'
+        ? (tx.from_user?.toLowerCase() === currentUser ? `A ${tx.to_user}` : `De ${tx.from_user}`)
+        : `${tx.from_user} → ${tx.to_user}`;
       return `<div class="tx-row">
         <div class="tx-row__meta">
           <span class="tx-row__label">${esc(tx.note || tx.type)}</span>
+          <span class="tx-row__party">${esc(counterparty)}</span>
           <span class="tx-row__date">${fmtDate(tx.created_at)}</span>
         </div>
         <span class="tx-row__amount ${credit ? 'tx-row__amount--credit' : 'tx-row__amount--debit'}">

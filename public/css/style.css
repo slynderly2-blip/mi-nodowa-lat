@@ -587,6 +587,11 @@ input, button, select, textarea { font-size: inherit; }
   text-overflow: ellipsis;
 }
 
+.tx-row__party {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
 .tx-row__date {
   color: var(--text-muted);
   font-size: 0.75rem;
