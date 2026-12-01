@@ -66,6 +66,11 @@ async function start() {
 
   // 5. Archivos estáticos (frontend)
   app.use(express.static(path.join(__dirname, '../public')));
+
+  // Deep link: abre Minecraft Bedrock con el servidor Nodowa preparado.
+  app.get('/unirse', (_req, res) => {
+    res.redirect(302, 'minecraft://?addExternalServer=Nodowa%7Cmi.nodowa.lat%3A19132');
+  });
   
   // 5b. Servir archivos subidos (avatares, etc.)
   app.use('/data/uploads', express.static(path.join(__dirname, '../data/uploads')));
