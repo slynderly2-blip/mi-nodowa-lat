@@ -3,7 +3,7 @@
 const db = require('../config/database');
 const catalog = require('./storeCatalog');
 
-const CATALOG_VERSION = 'bedrock-packs-400-v1';
+const CATALOG_VERSION = 'bedrock-packs-400-v2';
 
 async function syncStoreCatalog() {
   const current = await db.get("SELECT value FROM config WHERE key = 'store_catalog_version'");
@@ -39,14 +39,17 @@ async function syncStoreCatalog() {
       );
     }
 
-    // Hide obsolete/non-Bedrock commands; existing order and delivery snapshots remain intact.
+    // Hide obsolete/non-Bedrock commands and stale generated items. Historical orders remain intact.
+    const managedIds = catalog.map((item) => item.id);
+    const placeholders = managedIds.map(() => '?').join(', ');
     await db.run(`UPDATE store_items SET enabled = 0
-      WHERE id IN ('coins-5000', 'coins-15000')
+      WHERE (id IN ('coins-5000', 'coins-15000')
          OR id LIKE 'rango-%' OR id LIKE 'kit-%' OR id LIKE 'pase-%'
          OR id LIKE 'tool-%' OR id LIKE 'weapon-%' OR id LIKE 'armor-%'
          OR id LIKE 'mat-%' OR id LIKE 'food-%' OR id LIKE 'item-%'
          OR id LIKE 'survival-%' OR id LIKE 'potion-%' OR id LIKE 'book-%'
-         OR id LIKE 'utility-%'`);
+         OR id LIKE 'utility-%' OR id LIKE 'vanilla-%')
+         AND id NOT IN (${placeholders})`, managedIds);
     await db.run(
       `INSERT INTO config (key, value, updated_at)
        VALUES ('store_catalog_version', ?, CURRENT_TIMESTAMP)
