@@ -3,7 +3,7 @@
 const db = require('../config/database');
 const catalog = require('./storeCatalog');
 
-const CATALOG_VERSION = 'bedrock-fair-v1';
+const CATALOG_VERSION = 'bedrock-packs-400-v1';
 
 async function syncStoreCatalog() {
   const current = await db.get("SELECT value FROM config WHERE key = 'store_catalog_version'");
@@ -39,8 +39,14 @@ async function syncStoreCatalog() {
       );
     }
 
-    // These old pack IDs had poor value. Their pending orders keep their snapshots.
-    await db.run("UPDATE store_items SET enabled = 0 WHERE id IN ('coins-5000', 'coins-15000')");
+    // Hide obsolete/non-Bedrock commands; existing order and delivery snapshots remain intact.
+    await db.run(`UPDATE store_items SET enabled = 0
+      WHERE id IN ('coins-5000', 'coins-15000')
+         OR id LIKE 'rango-%' OR id LIKE 'kit-%' OR id LIKE 'pase-%'
+         OR id LIKE 'tool-%' OR id LIKE 'weapon-%' OR id LIKE 'armor-%'
+         OR id LIKE 'mat-%' OR id LIKE 'food-%' OR id LIKE 'item-%'
+         OR id LIKE 'survival-%' OR id LIKE 'potion-%' OR id LIKE 'book-%'
+         OR id LIKE 'utility-%'`);
     await db.run(
       `INSERT INTO config (key, value, updated_at)
        VALUES ('store_catalog_version', ?, CURRENT_TIMESTAMP)

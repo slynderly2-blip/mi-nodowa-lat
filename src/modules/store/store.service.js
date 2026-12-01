@@ -5,16 +5,43 @@ const { genId } = require('../auth/auth.service');
 const { BadRequest, NotFound } = require('../../shared/errors');
 const log = require('../../shared/logger');
 
-async function listItems(category, search, page = 1, limit = 50) {
-  let sql = `SELECT * FROM store_items WHERE enabled = 1`;
+async function listItems(category, search, page = 1, limit = 24) {
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1;
+  const safeLimit = Number.isInteger(limit) ? Math.min(48, Math.max(1, limit)) : 24;
+  const searchTerm = typeof search === 'string' ? search.trim().slice(0, 80) : '';
+  let sql = `SELECT si.*
+    FROM store_items si
+    LEFT JOIN (
+      SELECT item_title, COUNT(*) AS sales_30d
+      FROM deliveries
+      WHERE status = 'DELIVERED' AND created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+      GROUP BY item_title
+    ) popularity ON popularity.item_title = si.name
+    WHERE si.enabled = 1`;
   const p = [];
-  if (category) { sql += ' AND category = ?'; p.push(category); }
-  if (search)   { sql += ' AND (name LIKE ? OR description LIKE ?)'; p.push(`%${search}%`, `%${search}%`); }
-  sql += ' ORDER BY sort_order ASC, name ASC LIMIT ? OFFSET ?';
-  p.push(limit, (page - 1) * limit);
+  if (category) { sql += ' AND si.category = ?'; p.push(category); }
+  if (searchTerm) {
+    sql += ' AND (si.name LIKE ? OR si.description LIKE ?)';
+    p.push(`%${searchTerm}%`, `%${searchTerm}%`);
+  }
+
+  const relevance = searchTerm
+    ? `CASE WHEN LOWER(si.name) = LOWER(?) THEN 0
+            WHEN LOWER(si.name) LIKE LOWER(?) THEN 1
+            WHEN LOWER(si.name) LIKE LOWER(?) THEN 2 ELSE 3 END,`
+    : '';
+  if (searchTerm) p.push(searchTerm, `${searchTerm}%`, `%${searchTerm}%`);
+  sql += ` ORDER BY ${relevance}
+    CASE WHEN si.badge = 'Popular' THEN 0 ELSE 1 END ASC,
+    COALESCE(popularity.sales_30d, 0) DESC,
+    si.sort_order ASC, si.name ASC
+    LIMIT ? OFFSET ?`;
+  p.push(safeLimit + 1, (safePage - 1) * safeLimit);
   const items = await db.query(sql, p);
   const cats  = await db.query(`SELECT category, COUNT(*) as count FROM store_items WHERE enabled = 1 GROUP BY category ORDER BY count DESC`, []);
-  return { ok: true, items, categories: cats, page, limit };
+  const hasMore = items.length > safeLimit;
+  if (hasMore) items.pop();
+  return { ok: true, items, categories: cats, page: safePage, limit: safeLimit, hasMore };
 }
 
 async function getItem(id) {

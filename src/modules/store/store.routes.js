@@ -33,7 +33,7 @@ const uploadReceipt = multer({
 router.get('/items', async (req, res, next) => {
   try {
     const { category, search, page, limit } = req.query;
-    res.json(await svc.listItems(category, search, parseInt(page || '1'), parseInt(limit || '50')));
+    res.json(await svc.listItems(category, search, parseInt(page || '1', 10), parseInt(limit || '24', 10)));
   } catch (e) { next(e); }
 });
 

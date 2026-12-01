@@ -385,6 +385,13 @@ input, button, select, textarea { font-size: inherit; }
   gap: 16px;
 }
 
+.catalog-loading,
+.catalog-end {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 10px 14px;
+}
+
 /* Tarjeta de item */
 .item-card {
   background: var(--bg-surface);

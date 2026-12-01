@@ -9,7 +9,7 @@ const State = {
   token:   null,
   section: 'catalog',
   balance: { wallet: 0, bank: 0 },
-  catalog: { items: [], page: 1, total: 0, category: 'all', search: '' },
+  catalog: { items: [], page: 0, hasMore: true, loading: false, loadError: false, category: 'all', search: '' },
   economy: { txFilter: 'all', txPage: 1 },
   adminOrders: { status: 'PENDING', page: 1 },
   inbox:   { unread: 0 },
@@ -541,36 +541,97 @@ async function fetchUnread() {
 }
 
 /* ── CATÁLOGO ───────────────────────────────────────────────────── */
-async function loadCatalog() {
-  setHTML('items-grid', '<p class="empty-state">Cargando...</p>');
+const CATALOG_PAGE_SIZE = 24;
+let _catalogGeneration = 0;
+let _catalogObserver = null;
+
+async function loadCatalog(reset = true) {
+  if (!reset && (State.catalog.loading || !State.catalog.hasMore)) return;
+
+  const generation = reset ? ++_catalogGeneration : _catalogGeneration;
+  const page = reset ? 1 : State.catalog.page + 1;
+  if (reset) {
+    State.catalog.page = 0;
+    State.catalog.items = [];
+    State.catalog.hasMore = true;
+    State.catalog.loadError = false;
+    _catalogObserver?.disconnect();
+    setHTML('items-grid', '<p class="empty-state">Cargando...</p>');
+  } else {
+    State.catalog.loadError = false;
+  }
+  State.catalog.loading = true;
+  renderCatalogSentinel();
+
   try {
-    const { category, search, page } = State.catalog;
-    const p = new URLSearchParams({ page, limit: 24 });
+    const { category, search } = State.catalog;
+    const p = new URLSearchParams({ page: String(page), limit: String(CATALOG_PAGE_SIZE) });
     if (category && category !== 'all') p.set('category', category);
     if (search) p.set('search', search);
     const d = await GET(`/store/items?${p}`, false);
-    State.catalog.items = d.items || [];
-    State.catalog.total = d.total || d.items?.length || 0;
-    const cats = (d.categories || []).map(c => typeof c === 'string' ? c : c.category);
-    renderCatalogCats(cats);
-    renderCatalogItems();
-    renderPagination('catalog-pagination', page, Math.ceil(State.catalog.total / 24), n => { State.catalog.page = n; loadCatalog(); });
-  } catch (err) { setHTML('items-grid', `<p class="empty-state">Error: ${esc(err.message)}</p>`); }
+    if (generation !== _catalogGeneration) return;
+
+    const fetched = d.items || [];
+    State.catalog.items = reset ? fetched : State.catalog.items.concat(fetched);
+    State.catalog.page = page;
+    State.catalog.hasMore = typeof d.hasMore === 'boolean' ? d.hasMore : fetched.length === CATALOG_PAGE_SIZE;
+    if (reset) {
+      const cats = (d.categories || []).map(c => typeof c === 'string' ? c : c.category);
+      renderCatalogCats(cats);
+    }
+    renderCatalogItems(fetched, !reset);
+  } catch (err) {
+    if (generation !== _catalogGeneration) return;
+    State.catalog.loadError = true;
+    if (reset) setHTML('items-grid', `<p class="empty-state">Error: ${esc(err.message)}</p>`);
+  } finally {
+    if (generation === _catalogGeneration) {
+      State.catalog.loading = false;
+      renderCatalogSentinel();
+    }
+  }
+}
+
+function renderCatalogSentinel() {
+  const host = $('catalog-pagination');
+  if (!host) return;
+  _catalogObserver?.disconnect();
+  if (State.catalog.loading) {
+    setHTML('catalog-pagination', '<span class="catalog-loading" role="status">Cargando más productos…</span>');
+    return;
+  }
+  if (State.catalog.loadError) {
+    setHTML('catalog-pagination', '<button class="btn btn-secondary" id="catalog-load-more">No cargó. Toca para reintentar</button>');
+  } else if (State.catalog.hasMore && State.catalog.items.length) {
+    setHTML('catalog-pagination', '<button class="btn btn-secondary" id="catalog-load-more">Cargar más productos</button>');
+  } else if (State.catalog.items.length) {
+    setHTML('catalog-pagination', '<span class="catalog-end">Ya viste todos los productos.</span>');
+  } else {
+    setHTML('catalog-pagination', '');
+  }
+
+  const button = $('catalog-load-more');
+  if (button && 'IntersectionObserver' in window) {
+    _catalogObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadCatalog(false);
+    }, { rootMargin: '240px 0px', threshold: 0 });
+    _catalogObserver.observe(button);
+  }
 }
 
 function renderCatalogCats(cats) {
   const all = ['all', ...cats.filter(c => c !== 'all')];
-  const labels = { all:'Todos', items:'Items', rangos:'Rangos', monedas:'Monedas', kits:'Kits', pases:'Pases', cosmetics:'Cosmeticos' };
+  const labels = { all:'Todos', items:'Items', rangos:'Rangos', monedas:'Monedas', protecciones:'Protecciones', bloques:'Bloques', materiales:'Materiales', herramientas:'Herramientas', comida:'Comida', redstone:'Redstone', naturaleza:'Naturaleza', utilidad:'Utilidad' };
   setHTML('category-filters', all.map(c => `<button class="cat-btn${State.catalog.category === c ? ' active' : ''}" data-cat="${c}">${labels[c] || c}</button>`).join(''));
-  $('category-filters').querySelectorAll('.cat-btn').forEach(b => b.addEventListener('click', () => { State.catalog.category = b.dataset.cat; State.catalog.page = 1; loadCatalog(); }));
+  $('category-filters').querySelectorAll('.cat-btn').forEach(b => b.addEventListener('click', () => { State.catalog.category = b.dataset.cat; loadCatalog(true); }));
 }
 
-function renderCatalogItems() {
-  if (!State.catalog.items.length) {
+function renderCatalogItems(items = State.catalog.items, append = false) {
+  if (!items.length && !append) {
     setHTML('items-grid', '<p class="empty-state">No hay productos en esta categoria.</p>');
     return;
   }
-  setHTML('items-grid', State.catalog.items.map(item => {
+  const cards = items.map(item => {
     const hasNC   = item.price_coins > 0;
     const hasUSDT = item.price_usdt  > 0;
     return `<article class="item-card" data-id="${esc(item.id)}">
@@ -586,16 +647,26 @@ function renderCatalogItems() {
         ${hasUSDT ? `<button class="btn btn-teal btn-sm btn-buy-usdt"  data-id="${esc(item.id)}">Pagar con USDT</button>`  : ''}
       </div>
     </article>`;
-  }).join(''));
-  $('items-grid').querySelectorAll('.btn-buy-nc').forEach(b  => b.addEventListener('click', () => openBuyNC(b.dataset.id)));
-  $('items-grid').querySelectorAll('.btn-buy-usdt').forEach(b => b.addEventListener('click', () => openBuyUSDT(b.dataset.id)));
+  }).join('');
+  if (append) $('items-grid').insertAdjacentHTML('beforeend', cards);
+  else setHTML('items-grid', cards);
 }
 
 function initCatalogSearch() {
   let db;
   $('search-input').addEventListener('input', e => {
     clearTimeout(db);
-    db = setTimeout(() => { State.catalog.search = e.target.value.trim(); State.catalog.page = 1; loadCatalog(); }, 350);
+    db = setTimeout(() => { State.catalog.search = e.target.value.trim(); loadCatalog(true); }, 350);
+  });
+
+  $('items-grid')?.addEventListener('click', e => {
+    const buyNC = e.target.closest('.btn-buy-nc');
+    if (buyNC) return openBuyNC(buyNC.dataset.id);
+    const buyUSDT = e.target.closest('.btn-buy-usdt');
+    if (buyUSDT) return openBuyUSDT(buyUSDT.dataset.id);
+  });
+  $('catalog-pagination')?.addEventListener('click', e => {
+    if (e.target.closest('#catalog-load-more')) loadCatalog(false);
   });
 }
 
