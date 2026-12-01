@@ -4,6 +4,7 @@
  * Configuración centralizada (env vars + defaults)
  */
 
+require('dotenv').config({ path: '.env.local' });
 require('dotenv').config();
 
 module.exports = {
@@ -18,6 +19,7 @@ module.exports = {
   },
 
   db: {
+    url: process.env.DATABASE_URL,
     path: process.env.DB_PATH || './data/nodowa.db',
   },
 

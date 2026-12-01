@@ -35,20 +35,20 @@ const upload = multer({
 });
 
 // GET /api/users/profile/:username  — público
-router.get('/profile/:username', (req, res, next) => {
-  try { res.json(svc.getProfile(req.params.username)); } catch (e) { next(e); }
+router.get('/profile/:username', async (req, res, next) => {
+  try { res.json(await svc.getProfile(req.params.username)); } catch (e) { next(e); }
 });
 
 // PATCH /api/users/profile  — editar perfil propio
-router.patch('/profile', requireAuth, (req, res, next) => {
+router.patch('/profile', requireAuth, async (req, res, next) => {
   try {
     const { display_name, avatar } = req.body;
-    res.json(svc.updateProfile(req.user.username, { display_name, avatar }));
+    res.json(await svc.updateProfile(req.user.username, { display_name, avatar }));
   } catch (e) { next(e); }
 });
 
 // POST /api/users/profile/upload-avatar  — subir imagen de avatar
-router.post('/profile/upload-avatar', requireAuth, upload.single('avatar'), (req, res, next) => {
+router.post('/profile/upload-avatar', requireAuth, upload.single('avatar'), async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({ ok: false, error: 'No se recibió ningún archivo' });
@@ -56,52 +56,52 @@ router.post('/profile/upload-avatar', requireAuth, upload.single('avatar'), (req
     // Construir URL del avatar guardado
     const avatarUrl = `/data/uploads/avatars/${req.file.filename}`;
     // Actualizar el avatar del usuario en la BD
-    const result = svc.updateProfile(req.user.username, { avatar: avatarUrl });
+    const result = await svc.updateProfile(req.user.username, { avatar: avatarUrl });
     res.json({ ok: true, avatar_url: avatarUrl, user: result });
   } catch (e) { next(e); }
 });
 
 // GET /api/users/leaderboard
-router.get('/leaderboard', (req, res, next) => {
-  try { res.json(svc.getLeaderboard(parseInt(req.query.limit || '20'))); } catch (e) { next(e); }
+router.get('/leaderboard', async (req, res, next) => {
+  try { res.json(await svc.getLeaderboard(parseInt(req.query.limit || '20'))); } catch (e) { next(e); }
 });
 
 // GET /api/users/search?q=
-router.get('/search', (req, res, next) => {
-  try { res.json(svc.searchUser(req.query.q || '')); } catch (e) { next(e); }
+router.get('/search', async (req, res, next) => {
+  try { res.json(await svc.searchUser(req.query.q || '')); } catch (e) { next(e); }
 });
 
 // GET /api/users/inbox
-router.get('/inbox', requireAuth, (req, res, next) => {
+router.get('/inbox', requireAuth, async (req, res, next) => {
   try {
     const page  = parseInt(req.query.page  || '1', 10);
     const limit = parseInt(req.query.limit || '20', 10);
-    res.json(svc.getInbox(req.user.username, page, limit));
+    res.json(await svc.getInbox(req.user.username, page, limit));
   } catch (e) { next(e); }
 });
 
 // GET /api/users/inbox/unread
-router.get('/inbox/unread', requireAuth, (req, res, next) => {
-  try { res.json(svc.getUnreadCount(req.user.username)); } catch (e) { next(e); }
+router.get('/inbox/unread', requireAuth, async (req, res, next) => {
+  try { res.json(await svc.getUnreadCount(req.user.username)); } catch (e) { next(e); }
 });
 
 // POST /api/users/inbox/:id/read
-router.post('/inbox/:id/read', requireAuth, (req, res, next) => {
-  try { res.json(svc.markRead(req.user.username, req.params.id)); } catch (e) { next(e); }
+router.post('/inbox/:id/read', requireAuth, async (req, res, next) => {
+  try { res.json(await svc.markRead(req.user.username, req.params.id)); } catch (e) { next(e); }
 });
 
 // POST /api/users/inbox/read-all
-router.post('/inbox/read-all', requireAuth, (req, res, next) => {
-  try { res.json(svc.markAllRead(req.user.username)); } catch (e) { next(e); }
+router.post('/inbox/read-all', requireAuth, async (req, res, next) => {
+  try { res.json(await svc.markAllRead(req.user.username)); } catch (e) { next(e); }
 });
 
 // POST /api/users/report-issue — usuario reporta un problema genérico (desde buzón)
-router.post('/report-issue', requireAuth, (req, res, next) => {
+router.post('/report-issue', requireAuth, async (req, res, next) => {
   try {
     const adminSvc = require('../admin/admin.service');
     const { itemTitle, deliveryId, note } = req.body;
     if (!itemTitle) return res.status(400).json({ ok: false, error: 'itemTitle requerido' });
-    res.json(adminSvc.createIssue({
+    res.json(await adminSvc.createIssue({
       deliveryId: deliveryId || null,
       player:    req.user.username,
       itemTitle,

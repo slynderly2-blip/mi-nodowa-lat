@@ -1,133 +1,89 @@
 'use strict';
-/**
- * src/config/database.js
- * Conexión SQLite usando sql.js (puro WebAssembly, sin compilación nativa).
- *
- * Estrategia de persistencia:
- *  - Cada run() o transaction() marca _dirty = true
- *  - Un timer de 500ms escribe al disco si hay cambios pendientes
- *  - Al exit/SIGINT/SIGTERM escribe inmediatamente
- *  - Escritura atómica: escribe a .tmp y renombra
- */
 
+/** PostgreSQL connection and query helpers for Neon. */
+const fs = require('fs');
 const path = require('path');
-const fs   = require('fs');
-const cfg  = require('./index');
+const { AsyncLocalStorage } = require('async_hooks');
+const cfg = require('./index');
 
-let _db     = null;
-let SQL     = null;
-let _dbPath = null;
-let _dirty  = false;
-let _persistTimer = null;
+const transactionClient = new AsyncLocalStorage();
+let pool;
 
-/* ── Inicialización ──────────────────────────────────────────────────────── */
+function getExecutor() {
+  if (!pool) throw new Error('Database not initialized. Call initDB() first.');
+  return transactionClient.getStore() || pool;
+}
+
+function toPostgres(sql) {
+  let parameterIndex = 0;
+  return sql
+    .replace(/([a-z_][a-z0-9_]*)\s*=\s*\?\s+COLLATE\s+NOCASE/gi, 'LOWER($1) = LOWER(?)')
+    .replace(/([a-z_][a-z0-9_]*)\s+LIKE\s+\?\s+COLLATE\s+NOCASE/gi, '$1 ILIKE ?')
+    .replace(/\s+COLLATE\s+NOCASE/gi, '')
+    .replace(/datetime\('now'\)/gi, 'CURRENT_TIMESTAMP')
+    .replace(/\bLIKE\b/gi, 'ILIKE')
+    .replace(/\?/g, () => `$${++parameterIndex}`);
+}
+
+async function query(sql, params = []) {
+  const result = await getExecutor().query(toPostgres(sql), params);
+  return result.rows;
+}
+
+async function get(sql, params = []) {
+  const rows = await query(sql, params);
+  return rows[0] ?? null;
+}
+
+async function run(sql, params = []) {
+  const result = await getExecutor().query(toPostgres(sql), params);
+  return { changes: result.rowCount || 0 };
+}
+
+async function transaction(callback) {
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const value = await transactionClient.run(client, callback);
+    await client.query('COMMIT');
+    return value;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function getPool() {
+  if (!pool) throw new Error('Database not initialized. Call initDB() first.');
+  return pool;
+}
+
 async function initDB() {
-  if (_db) return _db;
+  if (pool) return pool;
+  if (!cfg.db.url) throw new Error('DATABASE_URL is required to connect to Neon PostgreSQL.');
 
-  const initSqlJs = require('sql.js');
-  SQL = await initSqlJs();
-
-  _dbPath = path.resolve(cfg.db.path);
-  const dbDir = path.dirname(_dbPath);
-  if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
-
-  if (fs.existsSync(_dbPath)) {
-    const fileBuffer = fs.readFileSync(_dbPath);
-    _db = new SQL.Database(fileBuffer);
-  } else {
-    _db = new SQL.Database();
-  }
-
-  _db.run('PRAGMA foreign_keys = ON;');
-  _db.run('PRAGMA synchronous = NORMAL;');
-
-  const schemaPath = path.join(__dirname, '../../migrations/001_schema.sql');
-  if (fs.existsSync(schemaPath)) {
-    const schema = fs.readFileSync(schemaPath, 'utf-8')
-      .split('\n')
-      .filter(l => !l.trim().startsWith('PRAGMA journal_mode'))
-      .join('\n');
-    _db.run(schema);
-  }
-
-  // Timer de flush: escribe al disco si hay cambios cada 500ms
-  _persistTimer = setInterval(() => {
-    if (_dirty) persistDB();
-  }, 500);
-  _persistTimer.unref(); // no bloquear el event loop al cerrar
-
-  // Flush inmediato al salir
-  process.on('exit',    persistDB);
-  process.on('SIGINT',  () => { persistDB(); process.exit(0); });
-  process.on('SIGTERM', () => { persistDB(); process.exit(0); });
-  process.on('uncaughtException', (err) => {
-    console.error('[DB] Excepción no capturada, guardando DB:', err.message);
-    persistDB();
-    process.exit(1);
+  const { Pool } = require('pg');
+  pool = new Pool({
+    connectionString: cfg.db.url,
+    max: 5,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
   });
+  pool.on('error', (error) => console.error('[DB] Unexpected PostgreSQL pool error:', error.message));
 
-  console.log(`[DB] SQLite iniciado: ${_dbPath}`);
-  return _db;
+  await pool.query('SELECT 1');
+  const schemaPath = path.join(__dirname, '../../migrations/postgres_schema.sql');
+  await pool.query(fs.readFileSync(schemaPath, 'utf8'));
+  console.log('[DB] Neon PostgreSQL connected; schema is ready.');
+  return pool;
 }
 
-/* ── Persistencia ────────────────────────────────────────────────────────── */
-function persistDB() {
-  if (!_db || !_dbPath || !_dirty) return;
-  try {
-    const data = _db.export();
-    const buf  = Buffer.from(data);
-    const tmp  = _dbPath + '.tmp';
-    fs.writeFileSync(tmp, buf);
-    fs.renameSync(tmp, _dbPath);
-    _dirty = false;
-  } catch (e) {
-    console.error('[DB] Error al persistir:', e.message);
-  }
+async function closeDB() {
+  if (!pool) return;
+  await pool.end();
+  pool = null;
 }
 
-/* ── Helpers ─────────────────────────────────────────────────────────────── */
-function getDB() {
-  if (!_db) throw new Error('DB no inicializada. Llama a initDB() primero.');
-  return _db;
-}
-
-/** SELECT — retorna array de objetos */
-function query(sql, params = []) {
-  const db   = getDB();
-  const stmt = db.prepare(sql);
-  stmt.bind(params);
-  const rows = [];
-  while (stmt.step()) rows.push(stmt.getAsObject());
-  stmt.free();
-  return rows;
-}
-
-/** INSERT / UPDATE / DELETE */
-function run(sql, params = []) {
-  const db = getDB();
-  db.run(sql, params);
-  _dirty = true;
-  return { changes: db.getRowsModified() };
-}
-
-/** Retorna una sola fila o null */
-function get(sql, params = []) {
-  return query(sql, params)[0] ?? null;
-}
-
-/** Múltiples operaciones en una transacción atómica */
-function transaction(fn) {
-  const db = getDB();
-  db.run('BEGIN');
-  try {
-    const result = fn(db);
-    db.run('COMMIT');
-    _dirty = true;
-    return result;
-  } catch (err) {
-    db.run('ROLLBACK');
-    throw err;
-  }
-}
-
-module.exports = { initDB, getDB, query, run, get, transaction, persistDB };
+module.exports = { initDB, query, get, run, transaction, closeDB };

@@ -35,17 +35,17 @@ async function register(username, password) {
   if (username.length < 2 || username.length > 32)
     throw new BadRequest('El nombre de usuario debe tener entre 2 y 32 caracteres');
 
-  const existing = db.get('SELECT id FROM users WHERE username = ?', [username]);
+  const existing = await db.get('SELECT id FROM users WHERE username = ? COLLATE NOCASE', [username]);
   if (existing) throw new Conflict('Ese nombre de usuario ya está registrado');
 
   const hash = await bcrypt.hash(password, 10);
-  db.run(
+  await db.run(
     `INSERT INTO users (username, display_name, password_hash, wallet, bank, linked, is_admin, created_at, last_active)
      VALUES (?, ?, ?, 0, 0, 0, 0, datetime('now'), datetime('now'))`,
     [username, username, hash]
   );
 
-  const user = db.get('SELECT * FROM users WHERE username = ?', [username]);
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
   const token = makeToken(user);
   log.ok(`[Auth] Nuevo usuario: ${username}`);
   return { ok: true, token, user: safeUser(user) };
@@ -55,7 +55,7 @@ async function register(username, password) {
 async function login(username, password) {
   if (!username || !password) throw new BadRequest('Usuario y contraseña requeridos');
 
-  const user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
   if (!user) throw new Unauthorized('Usuario o contraseña incorrectos');
 
   // Soporte legacy: si no tiene password_hash, no puede iniciar sesión normal
@@ -64,7 +64,7 @@ async function login(username, password) {
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) throw new Unauthorized('Usuario o contraseña incorrectos');
 
-  db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
+  await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
   const token = makeToken(user);
   log.ok(`[Auth] Login: ${username}`);
   return { ok: true, token, user: safeUser(user) };
@@ -81,24 +81,24 @@ async function adminLogin(username, password) {
     log.ok(`[Auth] Admin login via ENV: ${username}`);
     
     // Buscar o crear usuario admin en DB
-    let user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
+    let user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
     if (!user) {
       const hash = await bcrypt.hash(password, 10);
-      db.run(
+      await db.run(
         `INSERT INTO users (username, display_name, password_hash, wallet, bank, linked, is_admin, created_at, last_active)
          VALUES (?, ?, ?, 0, 0, 1, 1, datetime('now'), datetime('now'))`,
         [username, username, hash]
       );
-      user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
+      user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
       log.ok(`[Auth] Admin user created from ENV: ${username}`);
     } else if (!user.is_admin) {
       // Actualizar a admin si no lo era
-      db.run(`UPDATE users SET is_admin = 1 WHERE id = ?`, [user.id]);
+      await db.run(`UPDATE users SET is_admin = 1 WHERE id = ?`, [user.id]);
       user.is_admin = 1;
       log.ok(`[Auth] User promoted to admin: ${username}`);
     }
     
-    db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
+    await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
     const token = jwt.sign(
       { id: user.id, username: user.username, isAdmin: true },
       cfg.jwt.secret,
@@ -108,13 +108,13 @@ async function adminLogin(username, password) {
   }
   
   // Fallback: verificar contra BD (admins existentes)
-  const user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE AND is_admin = 1', [username]);
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE AND is_admin = 1', [username]);
   if (!user) throw new Unauthorized('Credenciales de administrador inválidas');
 
   const ok = await bcrypt.compare(password, user.password_hash || '');
   if (!ok) throw new Unauthorized('Credenciales de administrador inválidas');
 
-  db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
+  await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
   const token = jwt.sign(
     { id: user.id, username: user.username, isAdmin: true },
     cfg.jwt.secret,
@@ -124,8 +124,8 @@ async function adminLogin(username, password) {
 }
 
 // ── Me ────────────────────────────────────────────────────────────────────────
-function me(username) {
-  const user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
+async function me(username) {
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
   if (!user) throw new NotFound('Usuario no encontrado');
   return { ok: true, user: safeUser(user) };
 }
@@ -138,23 +138,23 @@ async function requestLinkCode(username) {
   const nick = username.trim();
 
   // Crear usuario si no existe (cuenta base, sin contraseña)
-  let user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [nick]);
+  let user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [nick]);
   if (!user) {
-    db.run(
+    await db.run(
       `INSERT INTO users (username, display_name, wallet, bank, linked, is_admin, created_at, last_active)
        VALUES (?, ?, 0, 0, 0, 0, datetime('now'), datetime('now'))`,
       [nick, nick]
     );
-    user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [nick]);
+    user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [nick]);
   }
 
   // Limpiar tokens anteriores del usuario
-  db.run(`DELETE FROM link_tokens WHERE username = ? OR expires_at < datetime('now')`, [nick]);
+  await db.run(`DELETE FROM link_tokens WHERE username = ? OR expires_at < datetime('now')`, [nick]);
 
   const code      = genLinkCode();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 min
 
-  db.run(
+  await db.run(
     `INSERT INTO link_tokens (code, username, session_token, expires_at, used) VALUES (?, ?, NULL, ?, 0)`,
     [code, nick, expiresAt]
   );
@@ -167,7 +167,7 @@ async function requestLinkCode(username) {
 async function verifyLink(code, playerName, xuid) {
   if (!code || !playerName) throw new BadRequest('Código y nombre de jugador requeridos');
 
-  const linkToken = db.get(
+  const linkToken = await db.get(
     `SELECT * FROM link_tokens WHERE code = ? AND used = 0 AND expires_at > datetime('now')`,
     [String(code)]
   );
@@ -180,33 +180,33 @@ async function verifyLink(code, playerName, xuid) {
     return { ok: false, error: 'Este código no pertenece a tu cuenta de Minecraft' };
   }
 
-  const user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
   if (!user) return { ok: false, error: 'Usuario no encontrado' };
 
   const alreadyLinked = !!user.linked;
   const bonusNc       = alreadyLinked ? 0 : 500;
   const jwtToken      = makeToken(user);
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (!alreadyLinked) {
       // Primera vinculación: actualizar datos y dar bono
-      db.run(
+      await db.run(
         `UPDATE users SET linked = 1, xuid = ?, display_name = ?, last_active = datetime('now') WHERE id = ?`,
         [xuid || null, playerName, user.id]
       );
-      db.run(`UPDATE users SET wallet = wallet + ? WHERE id = ?`, [bonusNc, user.id]);
-      db.run(
+      await db.run(`UPDATE users SET wallet = wallet + ? WHERE id = ?`, [bonusNc, user.id]);
+      await db.run(
         `INSERT INTO transactions (id, from_user, to_user, amount, type, note)
          VALUES (?, 'SYSTEM', ?, ?, 'BONUS', 'Bono de vinculación Minecraft')`,
         [genId('tx'), username, bonusNc]
       );
     } else {
       // Relogin: solo actualizar last_active
-      db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
+      await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
     }
 
     // Guardar JWT en session_token para que el polling lo recoja
-    db.run(
+    await db.run(
       `UPDATE link_tokens SET used = 1, session_token = ? WHERE code = ?`,
       [jwtToken, code]
     );
@@ -217,8 +217,8 @@ async function verifyLink(code, playerName, xuid) {
 }
 
 // ── Verificar si el código ya fue usado (polling desde el frontend) ────────────
-function checkLinkStatus(code) {
-  const linkToken = db.get(
+async function checkLinkStatus(code) {
+  const linkToken = await db.get(
     `SELECT * FROM link_tokens WHERE code = ?`,
     [code]
   );
@@ -229,7 +229,7 @@ function checkLinkStatus(code) {
   if (!linkToken.used) {
     // Verificar expiración
     if (new Date(linkToken.expires_at) < new Date()) {
-      db.run(`DELETE FROM link_tokens WHERE code = ?`, [code]);
+      await db.run(`DELETE FROM link_tokens WHERE code = ?`, [code]);
       return { ok: false, status: 'expired' };
     }
     return { ok: false, status: 'pending' };
@@ -238,11 +238,11 @@ function checkLinkStatus(code) {
   // Ya fue usado — devolver JWT guardado
   if (!linkToken.session_token) return { ok: false, status: 'error' };
 
-  const user = db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [linkToken.username]);
+  const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [linkToken.username]);
   if (!user) return { ok: false, status: 'error' };
 
   // Limpiar token
-  db.run(`DELETE FROM link_tokens WHERE code = ?`, [code]);
+  await db.run(`DELETE FROM link_tokens WHERE code = ?`, [code]);
 
   return { ok: true, status: 'linked', token: linkToken.session_token, user: safeUser(user) };
 }

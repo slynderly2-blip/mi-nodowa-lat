@@ -30,27 +30,27 @@ const uploadReceipt = multer({
 });
 
 // GET /api/store/items
-router.get('/items', (req, res, next) => {
+router.get('/items', async (req, res, next) => {
   try {
     const { category, search, page, limit } = req.query;
-    res.json(svc.listItems(category, search, parseInt(page || '1'), parseInt(limit || '50')));
+    res.json(await svc.listItems(category, search, parseInt(page || '1'), parseInt(limit || '50')));
   } catch (e) { next(e); }
 });
 
 // GET /api/store/items/:id
-router.get('/items/:id', (req, res, next) => {
-  try { res.json(svc.getItem(req.params.id)); } catch (e) { next(e); }
+router.get('/items/:id', async (req, res, next) => {
+  try { res.json(await svc.getItem(req.params.id)); } catch (e) { next(e); }
 });
 
 // POST /api/store/buy-nc
-router.post('/buy-nc', requireAuth, (req, res, next) => {
+router.post('/buy-nc', requireAuth, async (req, res, next) => {
   try {
-    res.json(svc.buyWithNC(req.user.username, req.body.itemId));
+    res.json(await svc.buyWithNC(req.user.username, req.body.itemId));
   } catch (e) { next(e); }
 });
 
 // POST /api/store/upload-receipt  — sube imagen de comprobante, devuelve la URL
-router.post('/upload-receipt', requireAuth, uploadReceipt.single('receipt'), (req, res, next) => {
+router.post('/upload-receipt', requireAuth, uploadReceipt.single('receipt'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ ok: false, error: 'No se recibió ningún archivo' });
     const url = `/data/uploads/receipts/${req.file.filename}`;
@@ -59,10 +59,10 @@ router.post('/upload-receipt', requireAuth, uploadReceipt.single('receipt'), (re
 });
 
 // POST /api/store/submit-order
-router.post('/submit-order', requireAuth, (req, res, next) => {
+router.post('/submit-order', requireAuth, async (req, res, next) => {
   try {
     const { itemId, txid, receiptImage } = req.body;
-    res.json(svc.submitOrder(req.user.username, itemId, txid, receiptImage));
+    res.json(await svc.submitOrder(req.user.username, itemId, txid, receiptImage));
   } catch (e) { next(e); }
 });
 

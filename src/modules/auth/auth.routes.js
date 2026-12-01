@@ -18,7 +18,7 @@ router.post('/request-link', authLimiter, async (req, res, next) => {
 // GET /api/auth/check-link/:code — polling del frontend para saber si ya usó /link en MC
 router.get('/check-link/:code', async (req, res, next) => {
   try {
-    res.json(svc.checkLinkStatus(req.params.code));
+    res.json(await svc.checkLinkStatus(req.params.code));
   } catch (e) { next(e); }
 });
 
@@ -48,21 +48,22 @@ router.post('/create-first-admin', async (req, res, next) => {
       return res.status(403).json({ ok: false, error: 'Acceso denegado' });
     }
     
-    res.json(await svc.createAdmin(username, password));
+    const adminSvc = require('../admin/admin.service');
+    res.json(await adminSvc.createAdminUser(username, password));
   } catch (e) { next(e); }
 });
 
 // GET /api/auth/me — info del usuario autenticado
-router.get('/me', requireAuth, (req, res, next) => {
+router.get('/me', requireAuth, async (req, res, next) => {
   try {
-    res.json(svc.me(req.user.username));
+    res.json(await svc.me(req.user.username));
   } catch (e) { next(e); }
 });
 
 // POST /api/auth/generate-link-code — re-generar código estando autenticado (perfil)
-router.post('/generate-link-code', requireAuth, (req, res, next) => {
+router.post('/generate-link-code', requireAuth, async (req, res, next) => {
   try {
-    res.json(svc.requestLinkCode(req.user.username));
+    res.json(await svc.requestLinkCode(req.user.username));
   } catch (e) { next(e); }
 });
 

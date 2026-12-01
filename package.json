@@ -6,13 +6,16 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "build": "node scripts/build.js",
     "seed": "node migrations/002_seed.js",
     "migrate": "node migrations/002_migrate_json.js",
-    "migrate:schema": "node -e \"require('./src/config/database.js')\"",
+    "migrate:schema": "node -e \"const db=require('./src/config/database');db.initDB().then(()=>db.closeDB()).catch(e=>{console.error(e.message);process.exitCode=1})\"",
     "create-admin": "node scripts/create-admin.js",
     "test": "echo \"No tests yet\""
   },
   "dependencies": {
+    "@neon/config": "^1.14.11",
+    "@neon/env": "^2.1.14",
     "adm-zip": "^0.6.1",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.6",
@@ -24,6 +27,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^1.4.5-lts.2",
     "nanoid": "^3.3.19",
+    "pg": "^8.23.1",
     "sql.js": "^1.14.2",
     "ssh2-sftp-client": "^12.1.1"
   },

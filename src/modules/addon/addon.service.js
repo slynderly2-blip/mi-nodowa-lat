@@ -11,16 +11,16 @@ const { BadRequest } = require('../../shared/errors');
 const log     = require('../../shared/logger');
 
 // GET /api/addon/get-balance
-function getBalance(playerName) {
+async function getBalance(playerName) {
   if (!playerName) return { ok: false, wallet: 0 };
-  const user = db.get('SELECT wallet FROM users WHERE username = ? COLLATE NOCASE', [playerName]);
+  const user = await db.get('SELECT wallet FROM users WHERE username = ? COLLATE NOCASE', [playerName]);
   return { ok: true, wallet: user?.wallet || 0 };
 }
 
 // GET /api/addon/pending-deliveries
-function getPendingDeliveries(playerName) {
+async function getPendingDeliveries(playerName) {
   if (!playerName) return { ok: true, deliveries: [] };
-  const rows = manager.getPending(playerName);
+  const rows = await manager.getPending(playerName);
   return {
     ok: true,
     deliveries: rows.map(r => ({
@@ -38,7 +38,7 @@ function getPendingDeliveries(playerName) {
 // POST /api/addon/execute-delivery
 // Nuevo endpoint único: marca DELIVERED atómicamente y devuelve el comando a ejecutar.
 // Si ya fue procesada devuelve ok:false → addon NO ejecuta nada.
-function executeDelivery(deliveryId) {
+async function executeDelivery(deliveryId) {
   return manager.executeDelivery(deliveryId);
 }
 
@@ -56,26 +56,26 @@ function claimDelivery(deliveryId) {
 }
 
 // POST /api/wallet/transfer
-function addonTransfer(fromUser, toUser, amount) {
+async function addonTransfer(fromUser, toUser, amount) {
   const amt = parseInt(amount, 10);
   if (!fromUser || !toUser) throw new BadRequest('fromUser y toUser requeridos');
   if (isNaN(amt) || amt <= 0) throw new BadRequest('amount debe ser mayor a 0');
   if (fromUser.toLowerCase() === toUser.toLowerCase()) throw new BadRequest('No puedes enviarte a ti mismo');
 
-  const sender = db.get('SELECT id, wallet, username FROM users WHERE username = ? COLLATE NOCASE', [fromUser]);
+  const sender = await db.get('SELECT id, wallet, username FROM users WHERE username = ? COLLATE NOCASE', [fromUser]);
   if (!sender) return { ok: false, error: 'Remitente no encontrado' };
   if (sender.wallet < amt) return { ok: false, error: `Saldo insuficiente. Tienes ${sender.wallet} NC.` };
 
-  let recipient = db.get('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE', [toUser]);
+  let recipient = await db.get('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE', [toUser]);
   if (!recipient) {
-    db.run(`INSERT INTO users (username, display_name, wallet, bank, linked, is_admin) VALUES (?, ?, 0, 0, 0, 0)`, [toUser, toUser]);
-    recipient = db.get('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE', [toUser]);
+    await db.run(`INSERT INTO users (username, display_name, wallet, bank, linked, is_admin) VALUES (?, ?, 0, 0, 0, 0)`, [toUser, toUser]);
+    recipient = await db.get('SELECT id, username FROM users WHERE username = ? COLLATE NOCASE', [toUser]);
   }
 
-  db.transaction(() => {
-    db.run('UPDATE users SET wallet = wallet - ? WHERE id = ?', [amt, sender.id]);
-    db.run('UPDATE users SET wallet = wallet + ? WHERE id = ?', [amt, recipient.id]);
-    db.run(
+  await db.transaction(async () => {
+    await db.run('UPDATE users SET wallet = wallet - ? WHERE id = ?', [amt, sender.id]);
+    await db.run('UPDATE users SET wallet = wallet + ? WHERE id = ?', [amt, recipient.id]);
+    await db.run(
       `INSERT INTO transactions (id, from_user, to_user, amount, type, note) VALUES (?, ?, ?, ?, 'TRANSFER', 'Transferencia en juego')`,
       [genId('tx'), sender.username, recipient.username, amt]
     );

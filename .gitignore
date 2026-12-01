@@ -7,7 +7,7 @@ node_modules/
 !.env.example
 
 # Base de datos y datos persistidos
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal
@@ -29,3 +29,4 @@ Thumbs.db
 # Builds / dist
 dist/
 build/
+.neon
