@@ -246,7 +246,7 @@ async function restoreSession() {
   if (pending) {
     setTimeout(() => {
       openModal('modal-login');
-      showLoginStep2({ code: pending.code, expiresAt: pending.expiresAt, username: pending.username });
+      showLoginStep3({ code: pending.code, expiresAt: pending.expiresAt, username: pending.username });
     }, 300);
   }
 }
@@ -299,7 +299,7 @@ function renderNav() {
     <span class="nav-section-label">Acceder</span>
     <button class="nav-item" id="nav-login-btn">
       <span class="nav-icon">${ICONS.login}</span>
-      <span class="nav-label">Iniciar sesion</span>
+      <span class="nav-label">Entrar</span>
     </button>`;
   } else {
     html += `<div class="nav-divider"></div>
@@ -343,7 +343,7 @@ function renderTopbar() {
   const auth = !!State.user;
 
   if (!auth) {
-    actions.innerHTML = `<button class="btn btn-primary btn-sm" id="tb-login">Iniciar sesion</button>`;
+    actions.innerHTML = `<button class="btn btn-primary btn-sm" id="tb-login">Entrar</button>`;
     $('tb-login')?.addEventListener('click', () => openModal('modal-login'));
     return;
   }
@@ -416,6 +416,7 @@ function go(sectionId) {
 
 /* ── Auth ───────────────────────────────────────────────────────── */
 let _poll = null;
+let _pendingMinecraftName = '';
 
 function initAuthModal() {
   $('link-request-form').addEventListener('submit', async e => {
@@ -423,28 +424,65 @@ function initAuthModal() {
     const username = $('link-username').value.trim();
     if (!username) return;
     clearFb('link-request-feedback');
-    const btn = e.submitter;
-    btn.disabled = true; btn.textContent = 'Generando...';
+    _pendingMinecraftName = username;
+    setText('confirmed-minecraft-name', username);
+    $('login-step-1').hidden = true;
+    $('login-step-2').hidden = false;
+    $('link-confirm-feedback').textContent = '';
+  });
+
+  $('btn-confirm-name').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true; btn.textContent = 'Preparando...';
+    clearFb('link-confirm-feedback');
     try {
-      const d = await POST('/auth/request-link', { username }, false);
-      showLoginStep2(d);
-    } catch (err) { feedback('link-request-feedback', err.message, true); }
-    finally { btn.disabled = false; btn.textContent = 'Generar codigo'; }
+      const d = await POST('/auth/request-link', { username: _pendingMinecraftName }, false);
+      showLoginStep3(d);
+    } catch (err) { feedback('link-confirm-feedback', err.message, true); }
+    finally { btn.disabled = false; btn.textContent = 'Sí, ese es mi nombre'; }
+  });
+
+  $('btn-edit-name').addEventListener('click', () => {
+    $('login-step-2').hidden = true;
+    $('login-step-1').hidden = false;
+    $('link-username').focus();
+  });
+
+  $('btn-copy-link-command').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const command = `/link ${$('modal-link-code').textContent.trim()}`;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(command);
+      else {
+        const field = document.createElement('textarea');
+        field.value = command; field.style.position = 'fixed'; field.style.opacity = '0';
+        document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error('No se pudo copiar. Selecciona el comando y cópialo.');
+      }
+      feedback('link-copy-feedback', 'Comando copiado. Pégalo en el chat de Minecraft.');
+    } catch (err) { feedback('link-copy-feedback', err.message || 'No se pudo copiar. Selecciona el comando y cópialo.', true); }
   });
 
   $('btn-back-step1').addEventListener('click', () => {
     stopPoll();
+    $('login-step-3').hidden = true;
     $('login-step-2').hidden = true;
     $('login-step-1').hidden = false;
+    $('link-username').focus();
   });
 
   $('show-admin-login').addEventListener('click', () => {
     $('login-step-1').hidden    = true;
+    $('login-step-2').hidden = true;
+    $('login-step-3').hidden = true;
     $('login-admin-panel').hidden = false;
   });
   $('show-link-login').addEventListener('click', () => {
     $('login-admin-panel').hidden = true;
     $('login-step-1').hidden    = false;
+    $('login-step-2').hidden = true;
+    $('login-step-3').hidden = true;
   });
 
   $('admin-login-form').addEventListener('submit', async e => {
@@ -464,13 +502,15 @@ function initAuthModal() {
   });
 }
 
-function showLoginStep2(data) {
+function showLoginStep3(data) {
   $('login-step-1').hidden = true;
-  $('login-step-2').hidden = false;
+  $('login-step-2').hidden = true;
+  $('login-step-3').hidden = false;
   setText('modal-link-code', data.code);
   const exp = new Date(data.expiresAt).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
   setText('link-expires-note', `Expira a las ${exp}`);
-  setText('link-wait-text', 'Esperando confirmacion...');
+  setText('link-wait-text', 'Esperando tu confirmación en Minecraft…');
+  clearFb('link-copy-feedback');
   savePending(data.code, data.username, data.expiresAt);
   startPoll(data.code);
 }
@@ -499,9 +539,13 @@ function resetLogin() {
   stopPoll();
   $('login-step-1').hidden    = false;
   $('login-step-2').hidden    = true;
+  $('login-step-3').hidden    = true;
   $('login-admin-panel').hidden = true;
   $('link-username').value    = '';
+  _pendingMinecraftName = '';
   clearFb('link-request-feedback');
+  clearFb('link-confirm-feedback');
+  clearFb('link-copy-feedback');
   clearFb('admin-login-feedback');
 }
 
