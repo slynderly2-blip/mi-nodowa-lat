@@ -801,7 +801,11 @@ async function loadUSDTPaymentInfo() {
       <div class="usdt-payment-info">
         <div class="usdt-payment-info__qr">
           ${qrUrl
-            ? `<img src="${esc(qrUrl)}" alt="QR Binance Pay">`
+            ? `<img src="${esc(qrUrl)}" alt="QR Binance Pay">
+               <a class="usdt-payment-info__download" href="${esc(qrUrl)}" download="binance-pay-qr" rel="noopener">
+                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                 Guardar QR
+               </a>`
             : `<div class="usdt-payment-info__qr-placeholder">Sin QR</div>`}
         </div>
         <div class="usdt-payment-info__details">
@@ -814,6 +818,28 @@ async function loadUSDTPaymentInfo() {
           </div>
         </div>
       </div>`);
+
+    const dl = document.querySelector('#modal-usdt-payment-info .usdt-payment-info__download');
+    dl?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const url = dl.getAttribute('href');
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error('fetch failed');
+        const blob = await res.blob();
+        const ext  = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        const obj  = URL.createObjectURL(blob);
+        const a    = document.createElement('a');
+        a.href = obj;
+        a.download = `binance-pay-qr.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(obj), 2000);
+      } catch {
+        window.location.href = url;
+      }
+    });
   } catch {
     setHTML('modal-usdt-payment-info', `
       <div class="usdt-payment-info" style="background:rgba(180,83,9,0.06);">
@@ -1984,8 +2010,7 @@ function showImpersonateBanner(playerName, adminName) {
     document.body.prepend(banner);
   }
   banner.innerHTML = `
-    <span>👁 Modo admin: estás viendo la cuenta de <strong>${esc(playerName)}</strong></span>
-    <button id="btn-exit-impersonate">Salir y volver a mi cuenta</button>`;
+    <button id="btn-exit-impersonate" title="Estás viendo la cuenta de ${esc(playerName)}. Clic para volver a tu cuenta admin">↩ Salir modo admin</button>`;
   banner.style.display = 'flex';
   $('btn-exit-impersonate')?.addEventListener('click', exitImpersonate);
 }

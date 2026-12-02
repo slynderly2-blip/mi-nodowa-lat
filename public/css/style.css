@@ -1714,16 +1714,27 @@ input::placeholder { color: var(--text-muted); }
   align-items: center;
   flex-wrap: wrap;
 }
+.usdt-payment-info__qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .usdt-payment-info__qr img {
-  width: 110px;
-  height: 110px;
+  width: 220px;
+  height: 220px;
+  max-width: 100%;
   object-fit: contain;
   border-radius: 8px;
   border: 1px solid var(--border);
+  background: #fff;
+  padding: 6px;
 }
 .usdt-payment-info__qr-placeholder {
-  width: 110px;
-  height: 110px;
+  width: 220px;
+  height: 220px;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1734,6 +1745,20 @@ input::placeholder { color: var(--text-muted); }
   text-align: center;
   border: 1px solid var(--border);
 }
+.usdt-payment-info__download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: opacity 0.2s;
+}
+.usdt-payment-info__download:hover { opacity: 0.88; }
 .usdt-payment-info__details { flex: 1; min-width: 150px; }
 .usdt-payment-info__label { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 2px; }
 .usdt-payment-info__value { font-weight: 700; font-size: 1rem; color: var(--text-primary); }
@@ -2179,36 +2204,25 @@ input::placeholder { color: var(--text-muted); }
 #impersonate-banner {
   display: none;
   position: fixed;
-  top: 0; left: 0; right: 0;
+  right: 16px;
+  bottom: 16px;
   z-index: 9999;
+  align-items: center;
+  justify-content: center;
+}
+#btn-exit-impersonate {
   background: #d97706;
   color: #fff;
-  padding: 10px 20px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
-}
-#impersonate-banner span { flex: 1; }
-#btn-exit-impersonate {
-  background: rgba(255,255,255,0.2);
-  border: 1px solid rgba(255,255,255,0.5);
-  color: #fff;
-  padding: 5px 14px;
-  border-radius: 6px;
+  border: none;
+  padding: 9px 16px;
+  border-radius: 999px;
   font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s;
   white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  transition: background 0.15s, transform 0.15s;
 }
-#btn-exit-impersonate:hover { background: rgba(255,255,255,0.35); }
+#btn-exit-impersonate:hover { background: #b45309; transform: translateY(-1px); }
 
 /* Cuando hay banner activo, bajar el resto de la UI */
-body:has(#impersonate-banner[style*="flex"]) .sidebar,
-body:has(#impersonate-banner[style*="flex"]) .main-wrapper {
-  margin-top: 44px;
-}

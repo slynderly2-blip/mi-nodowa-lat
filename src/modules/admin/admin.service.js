@@ -17,7 +17,7 @@ async function getStats() {
   return { ok: true, stats: {
     totalUsers: users?.c || 0, linkedUsers: linked?.c || 0, storeItems: items?.c || 0,
     pendingOrders: orders?.c || 0, pendingDeliveries: deliveries?.c || 0,
-    totalTransactions: totalTx?.c || 0, ncCirculating: (wallets?.w || 0) + (wallets?.b || 0),
+    totalTransactions: totalTx?.c || 0, ncCirculating: Number(wallets?.w || 0) + Number(wallets?.b || 0),
   }};
 }
 
