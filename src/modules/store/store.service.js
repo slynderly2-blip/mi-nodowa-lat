@@ -9,6 +9,7 @@ async function listItems(category, search, page = 1, limit = 24) {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1;
   const safeLimit = Number.isInteger(limit) ? Math.min(48, Math.max(1, limit)) : 24;
   const searchTerm = typeof search === 'string' ? search.trim().slice(0, 80) : '';
+  const cat = typeof category === 'string' ? category.trim() : '';
   let sql = `SELECT si.*
     FROM store_items si
     LEFT JOIN (
@@ -19,7 +20,7 @@ async function listItems(category, search, page = 1, limit = 24) {
     ) popularity ON popularity.item_title = si.name
     WHERE si.enabled = 1`;
   const p = [];
-  if (category) { sql += ' AND si.category = ?'; p.push(category); }
+  if (cat) { sql += ' AND si.category = ?'; p.push(cat); }
   if (searchTerm) {
     sql += ' AND (si.name LIKE ? OR si.description LIKE ?)';
     p.push(`%${searchTerm}%`, `%${searchTerm}%`);
@@ -31,11 +32,18 @@ async function listItems(category, search, page = 1, limit = 24) {
             WHEN LOWER(si.name) LIKE LOWER(?) THEN 2 ELSE 3 END,`
     : '';
   if (searchTerm) p.push(searchTerm, `${searchTerm}%`, `%${searchTerm}%`);
-  sql += ` ORDER BY ${relevance}
-    CASE WHEN si.badge = 'Popular' THEN 0 ELSE 1 END ASC,
-    COALESCE(popularity.sales_30d, 0) DESC,
-    si.sort_order ASC, si.name ASC
-    LIMIT ? OFFSET ?`;
+  if (cat === 'monedas') {
+    sql += ` ORDER BY ${relevance}
+      COALESCE(NULLIF(si.price_usdt, 0), NULLIF(si.price_coins, 0)) ASC,
+      si.sort_order ASC, si.name ASC
+      LIMIT ? OFFSET ?`;
+  } else {
+    sql += ` ORDER BY ${relevance}
+      CASE WHEN si.badge = 'Popular' THEN 0 ELSE 1 END ASC,
+      COALESCE(popularity.sales_30d, 0) DESC,
+      si.sort_order ASC, si.name ASC
+      LIMIT ? OFFSET ?`;
+  }
   p.push(safeLimit + 1, (safePage - 1) * safeLimit);
   const items = await db.query(sql, p);
   const cats  = await db.query(`SELECT category, COUNT(*) as count FROM store_items WHERE enabled = 1 GROUP BY category ORDER BY count DESC`, []);

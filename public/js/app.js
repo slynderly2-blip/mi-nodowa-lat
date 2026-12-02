@@ -664,7 +664,11 @@ function renderCatalogSentinel() {
 }
 
 function renderCatalogCats(cats) {
-  const all = ['all', ...cats.filter(c => c !== 'all')];
+  const catsOnly = cats.filter(c => c !== 'all');
+  const ordered  = catsOnly.includes('monedas')
+    ? ['monedas', ...catsOnly.filter(c => c !== 'monedas')]
+    : catsOnly;
+  const all = ['all', ...ordered];
   const labels = { all:'Todos', items:'Items', rangos:'Rangos', monedas:'Monedas', protecciones:'Protecciones', bloques:'Bloques', materiales:'Materiales', herramientas:'Herramientas', comida:'Comida', libros:'Libros', redstone:'Redstone', naturaleza:'Naturaleza', utilidad:'Utilidad' };
   setHTML('category-filters', all.map(c => `<button class="cat-btn${State.catalog.category === c ? ' active' : ''}" data-cat="${c}">${labels[c] || c}</button>`).join(''));
   $('category-filters').querySelectorAll('.cat-btn').forEach(b => b.addEventListener('click', () => { State.catalog.category = b.dataset.cat; loadCatalog(true); }));
