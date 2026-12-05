@@ -90,7 +90,8 @@ async function registerScoreboardPlayers() {
     }
     const list = [...seen.values()];
     if (list.length) {
-      await httpPost(`${BACKEND_URL}/api/addon/sync-players`, { players: list });
+      // seen:false => son históricos, NO marcarlos como "en línea"
+      await httpPost(`${BACKEND_URL}/api/addon/sync-players`, { players: list, seen: false });
     }
   } catch (_) {}
 }
@@ -422,6 +423,14 @@ world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
       }, 80);
     } catch (_) {}
   }, 40);
+});
+
+// Al salir, marcar offline al instante (evita que siga "en línea" unos minutos).
+world.afterEvents.playerLeave.subscribe((event) => {
+  try {
+    const name = event?.playerName;
+    if (name) httpPost(`${BACKEND_URL}/api/addon/player-leave`, { player: name });
+  } catch (_) {}
 });
 
 // Latido: mantiene "last_seen"/estado en línea al día y re-registra a todos los

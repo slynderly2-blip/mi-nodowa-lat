@@ -15,56 +15,78 @@ async function getBalance(playerName) {
   if (!playerName) return { ok: false, wallet: 0 };
   // Redundancia: cualquier jugador cuyo saldo se sincroniza queda en el roster,
   // aunque el evento de entrada se haya perdido o el addon se haya reiniciado.
-  registerPlayer(playerName, null, false).catch(() => {});
+  registerPlayer(playerName, null, { seen: true }).catch(() => {});
   const user = await db.get('SELECT wallet FROM users WHERE username = ? COLLATE NOCASE', [playerName]);
   return { ok: true, wallet: user?.wallet || 0 };
 }
 
 // ── Roster de jugadores reales (anti-usuarios fantasma) ───────────────────────
-// El addon llama a registerPlayer cuando un jugador entra (join=true) y de forma
-// periódica como latido (join=false) para mantener last_seen al día.
-async function registerPlayer(playerName, xuid, join = true) {
+// join=true  -> el jugador entró (suma join_count)
+// seen=true  -> se le vio hace poco (actualiza last_seen / "en línea")
+// El sync histórico del marcador usa seen=false para NO marcarlos como online.
+const OFFLINE_AT = new Date('2020-01-01T00:00:00Z');
+
+async function registerPlayer(playerName, xuid, opts = {}) {
+  const options = typeof opts === 'boolean' ? { join: opts } : (opts || {});
+  const join = options.join === true;
+  const seen = options.seen !== false;
+
   const name = String(playerName ?? '').trim();
   if (!name) return { ok: false, error: 'player requerido' };
   const xuidStr = xuid ? String(xuid) : null;
 
   const existing = await db.get(
-    'SELECT id FROM minecraft_players WHERE username = ? COLLATE NOCASE',
+    'SELECT id, xuid FROM minecraft_players WHERE username = ? COLLATE NOCASE',
     [name]
   );
 
   if (existing) {
-    await db.run(
-      `UPDATE minecraft_players
-       SET last_seen = CURRENT_TIMESTAMP,
-           xuid = COALESCE(?, xuid),
-           join_count = join_count + ?
-       WHERE id = ?`,
-      [xuidStr, join ? 1 : 0, existing.id]
-    );
+    const sets = [];
+    const params = [];
+    if (seen) sets.push('last_seen = CURRENT_TIMESTAMP');
+    if (join) sets.push('join_count = join_count + 1');
+    if (xuidStr) { sets.push('xuid = COALESCE(?, xuid)'); params.push(xuidStr); }
+    if (sets.length) {
+      params.push(existing.id);
+      await db.run(`UPDATE minecraft_players SET ${sets.join(', ')} WHERE id = ?`, params);
+    }
     return { ok: true, username: name, created: false };
   }
 
   await db.run(
-    'INSERT INTO minecraft_players (id, username, xuid) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-    [genId('mcp'), name, xuidStr]
+    `INSERT INTO minecraft_players (id, username, xuid, first_seen, last_seen, join_count)
+     VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [genId('mcp'), name, xuidStr, seen ? new Date() : OFFLINE_AT, join ? 1 : 0]
   );
   return { ok: true, username: name, created: true };
 }
 
-async function registerPlayers(list) {
+async function registerPlayers(list, opts = {}) {
   if (!Array.isArray(list)) throw new BadRequest('players debe ser un array');
+  const options = { join: opts.join === true, seen: opts.seen !== false };
   let saved = 0;
   for (const entry of list) {
     const name = typeof entry === 'string' ? entry : (entry?.player ?? entry?.name);
     const xuid = typeof entry === 'string' ? null : entry?.xuid;
-    const res = await registerPlayer(name, xuid, false);
+    const res = await registerPlayer(name, xuid, options);
     if (res.ok) saved++;
   }
   return { ok: true, saved };
 }
 
-// Lista pública que consume la web para el buscador del login.
+// El jugador salió del servidor: se marca offline de inmediato.
+async function markPlayerOffline(playerName) {
+  const name = String(playerName ?? '').trim();
+  if (!name) return { ok: false, error: 'player requerido' };
+  await db.run(
+    'UPDATE minecraft_players SET last_seen = ? WHERE username = ? COLLATE NOCASE',
+    [OFFLINE_AT, name]
+  );
+  return { ok: true };
+}
+
+// Lista pública que consume la web para el buscador del login (orden A-Z).
 async function getKnownPlayers(limit = 500, q = '') {
   const parsed = parseInt(limit, 10);
   const lim = Math.max(1, Math.min(Number.isFinite(parsed) ? parsed : 500, 5000));
@@ -75,10 +97,10 @@ async function getKnownPlayers(limit = 500, q = '') {
   params.push(lim);
   const rows = await db.query(
     `SELECT username, xuid, first_seen, last_seen, join_count,
-            CASE WHEN last_seen > (CURRENT_TIMESTAMP - INTERVAL '3 minutes') THEN 1 ELSE 0 END AS online
+            CASE WHEN last_seen > (CURRENT_TIMESTAMP - INTERVAL '2 minutes') THEN 1 ELSE 0 END AS online
      FROM minecraft_players
      ${where}
-     ORDER BY last_seen DESC
+     ORDER BY LOWER(username) ASC
      LIMIT ?`,
     params
   );
@@ -188,5 +210,5 @@ async function addonTransfer(fromUser, toUser, amount) {
 
 module.exports = {
   getBalance, getPendingDeliveries, executeDelivery, claimDelivery, ackDelivery, addonTransfer,
-  registerPlayer, registerPlayers, getKnownPlayers,
+  registerPlayer, registerPlayers, markPlayerOffline, getKnownPlayers,
 };

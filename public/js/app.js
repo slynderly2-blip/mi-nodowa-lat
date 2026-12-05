@@ -460,13 +460,11 @@ function renderPlayerSuggestions(query) {
   let list = _knownPlayers.filter(p => !q || p.username.toLowerCase().includes(lq));
   list = list.slice().sort((a, b) => {
     const al = a.username.toLowerCase(), bl = b.username.toLowerCase();
-    const ap = lq ? (al === lq ? 0 : al.startsWith(lq) ? 1 : 2) : 2;
-    const bp = lq ? (bl === lq ? 0 : bl.startsWith(lq) ? 1 : 2) : 2;
+    const ap = lq ? (al === lq ? 0 : al.startsWith(lq) ? 1 : 2) : 0;
+    const bp = lq ? (bl === lq ? 0 : bl.startsWith(lq) ? 1 : 2) : 0;
     if (ap !== bp) return ap - bp;
-    const ao = a.online ? 1 : 0, bo = b.online ? 1 : 0;
-    if (ao !== bo) return bo - ao;
-    return a.username.localeCompare(b.username);
-  }).slice(0, 30);
+    return a.username.localeCompare(b.username, 'es', { sensitivity: 'base' });
+  }).slice(0, 50);
 
   box.innerHTML = '';
   if (!list.length) {

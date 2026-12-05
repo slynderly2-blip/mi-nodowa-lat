@@ -44,14 +44,24 @@ router.post('/ack-delivery', addonLimiter, async (req, res, next) => {
 router.post('/register-player', addonLimiter, async (req, res, next) => {
   try {
     const { player, xuid, join } = req.body || {};
-    res.json(await svc.registerPlayer(player, xuid, join !== false));
+    res.json(await svc.registerPlayer(player, xuid, { join: join !== false, seen: true }));
   } catch (e) { next(e); }
 });
 
-// POST /api/addon/sync-players — el addon envía varios jugadores de una vez
+// POST /api/addon/sync-players — lote de jugadores
+// seen=true (por defecto): están conectados ahora. seen=false: sync histórico.
 router.post('/sync-players', addonLimiter, async (req, res, next) => {
   try {
-    res.json(await svc.registerPlayers((req.body || {}).players));
+    const body = req.body || {};
+    res.json(await svc.registerPlayers(body.players, { seen: body.seen !== false, join: body.join === true }));
+  } catch (e) { next(e); }
+});
+
+// POST /api/addon/player-leave — el jugador salió: marcar offline al instante
+router.post('/player-leave', addonLimiter, async (req, res, next) => {
+  try {
+    const { player } = req.body || {};
+    res.json(await svc.markPlayerOffline(player));
   } catch (e) { next(e); }
 });
 
