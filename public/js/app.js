@@ -441,63 +441,136 @@ function go(sectionId) {
 /* ── Auth ───────────────────────────────────────────────────────── */
 let _poll = null;
 let _pendingMinecraftName = '';
+let _knownPlayers = [];
+let _suggestionActive = -1;
+
+function hidePlayerSuggestions() {
+  const box = $('link-player-suggestions');
+  if (box) box.hidden = true;
+  $('link-username')?.setAttribute('aria-expanded', 'false');
+  _suggestionActive = -1;
+}
+
+function renderPlayerSuggestions(query) {
+  const box = $('link-player-suggestions');
+  const input = $('link-username');
+  if (!box || !input) return;
+  const q = String(query || '').trim();
+  const lq = q.toLowerCase();
+  let list = _knownPlayers.filter(p => !q || p.username.toLowerCase().includes(lq));
+  list = list.slice().sort((a, b) => {
+    const al = a.username.toLowerCase(), bl = b.username.toLowerCase();
+    const ap = lq ? (al === lq ? 0 : al.startsWith(lq) ? 1 : 2) : 2;
+    const bp = lq ? (bl === lq ? 0 : bl.startsWith(lq) ? 1 : 2) : 2;
+    if (ap !== bp) return ap - bp;
+    const ao = a.online ? 1 : 0, bo = b.online ? 1 : 0;
+    if (ao !== bo) return bo - ao;
+    return a.username.localeCompare(b.username);
+  }).slice(0, 30);
+
+  box.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'player-suggestions__empty';
+    empty.textContent = q
+      ? 'No aparece ese nombre. Entra al servidor de Minecraft primero.'
+      : 'Aún no hay jugadores registrados.';
+    box.appendChild(empty);
+    box.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    return;
+  }
+  list.forEach((p, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'player-suggestion' + (idx === _suggestionActive ? ' is-active' : '');
+    const nm = document.createElement('span');
+    nm.className = 'player-suggestion__name';
+    nm.textContent = p.username;
+    b.appendChild(nm);
+    if (p.online) {
+      const flag = document.createElement('span');
+      flag.className = 'player-suggestion__flag';
+      flag.textContent = 'en línea';
+      b.appendChild(flag);
+    }
+    b.addEventListener('click', () => {
+      input.value = p.username;
+      hidePlayerSuggestions();
+      input.focus();
+    });
+    box.appendChild(b);
+  });
+  box.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+}
 
 async function loadKnownPlayers() {
-  const sel = $('link-username-select');
-  if (!sel) return;
-  const prev = sel.value;
+  if (!$('link-username')) return;
+  let total = 0;
   try {
-    const d = await GET('/users/players?limit=1000', false);
-    const players = Array.isArray(d?.players) ? d.players : [];
-    sel.innerHTML = '';
-    if (!players.length) {
-      const o = document.createElement('option');
-      o.value = '';
-      o.textContent = 'Aún no hay jugadores registrados';
-      sel.appendChild(o);
-      return;
-    }
-    const ph = document.createElement('option');
-    ph.value = '';
-    ph.textContent = 'Selecciona tu nombre…';
-    sel.appendChild(ph);
-    for (const p of players) {
-      const o = document.createElement('option');
-      o.value = p.username;
-      o.textContent = p.online ? `${p.username}  •  en línea` : p.username;
-      sel.appendChild(o);
-    }
-    if (prev && players.some(p => p.username === prev)) sel.value = prev;
-  } catch {
-    sel.innerHTML = '<option value="">No se pudo cargar la lista (escribe tu nombre)</option>';
+    const d = await GET('/users/players?limit=2000', false);
+    _knownPlayers = Array.isArray(d?.players) ? d.players : [];
+    total = Number.isFinite(d?.total) ? d.total : _knownPlayers.length;
+  } catch { _knownPlayers = []; total = 0; }
+  const hint = $('link-players-hint');
+  if (hint) {
+    hint.textContent = total
+      ? `${total} jugadores registrados. Escribe y elige tu nombre.`
+      : 'Aún no hay jugadores registrados. Entra al servidor de Minecraft y vuelve a intentar.';
   }
 }
 
 function initAuthModal() {
   loadKnownPlayers();
 
-  $('link-manual-toggle')?.addEventListener('click', () => {
-    const wrap = $('link-manual-wrap');
-    if (!wrap) return;
-    const willShow = wrap.hidden;
-    wrap.hidden = !willShow;
-    $('link-manual-toggle').textContent = willShow
-      ? 'Ocultar campo manual'
-      : '¿No apareces en la lista? Escríbelo manualmente';
-    if (willShow) $('link-username').focus();
+  const input = $('link-username');
+  const box = $('link-player-suggestions');
+
+  input?.addEventListener('input', () => { _suggestionActive = -1; renderPlayerSuggestions(input.value); });
+  input?.addEventListener('focus', () => renderPlayerSuggestions(input.value));
+  input?.addEventListener('keydown', (e) => {
+    const items = box ? [...box.querySelectorAll('.player-suggestion')] : [];
+    if (e.key === 'ArrowDown' && items.length) {
+      e.preventDefault();
+      _suggestionActive = Math.min(_suggestionActive + 1, items.length - 1);
+      items.forEach((el, i) => el.classList.toggle('is-active', i === _suggestionActive));
+      items[_suggestionActive].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp' && items.length) {
+      e.preventDefault();
+      _suggestionActive = Math.max(_suggestionActive - 1, 0);
+      items.forEach((el, i) => el.classList.toggle('is-active', i === _suggestionActive));
+      items[_suggestionActive].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && _suggestionActive >= 0 && items[_suggestionActive]) {
+      e.preventDefault();
+      items[_suggestionActive].click();
+    } else if (e.key === 'Escape') {
+      hidePlayerSuggestions();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.player-search')) hidePlayerSuggestions();
   });
 
   $('link-request-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const wrap = $('link-manual-wrap');
-    const manualVisible = !!wrap && !wrap.hidden;
-    const username = (manualVisible
-      ? $('link-username').value
-      : ($('link-username-select').value || '')).trim();
-    if (!username) {
-      feedback('link-request-feedback', 'Selecciona tu nombre de la lista o escríbelo manualmente.', true);
+    const typed = ($('link-username')?.value || '').trim();
+    if (!typed) {
+      feedback('link-request-feedback', 'Escribe tu nombre de Minecraft.', true);
       return;
     }
+    let username = typed;
+    if (_knownPlayers.length) {
+      const match = _knownPlayers.find(p => p.username.toLowerCase() === typed.toLowerCase());
+      if (!match) {
+        renderPlayerSuggestions(typed);
+        feedback('link-request-feedback', 'Ese nombre no aparece en la lista. Entra al servidor de Minecraft y vuelve a intentar.', true);
+        return;
+      }
+      username = match.username;
+      if ($('link-username')) $('link-username').value = username;
+    }
+    hidePlayerSuggestions();
     clearFb('link-request-feedback');
     const btn = e.submitter;
     if (btn) { btn.disabled = true; btn.textContent = 'Entrando...'; }
@@ -514,7 +587,7 @@ function initAuthModal() {
     } catch (err) {
       feedback('link-request-feedback', err.message, true);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Entrar'; }
     }
   });
 
@@ -532,9 +605,7 @@ function initAuthModal() {
   $('btn-edit-name').addEventListener('click', () => {
     $('login-step-2').hidden = true;
     $('login-step-1').hidden = false;
-    const wrap = $('link-manual-wrap');
-    if (wrap && !wrap.hidden) $('link-username').focus();
-    else $('link-username-select')?.focus();
+    $('link-username')?.focus();
   });
 
   $('btn-copy-link-command').addEventListener('click', async e => {
@@ -630,13 +701,8 @@ function resetLogin() {
   $('login-step-2').hidden    = true;
   $('login-step-3').hidden    = true;
   $('login-admin-panel').hidden = true;
-  $('link-username').value    = '';
-  const _wrap = $('link-manual-wrap');
-  if (_wrap) _wrap.hidden = true;
-  const _toggle = $('link-manual-toggle');
-  if (_toggle) _toggle.textContent = '¿No apareces en la lista? Escríbelo manualmente';
-  const _sel = $('link-username-select');
-  if (_sel) _sel.value = '';
+  if ($('link-username')) $('link-username').value = '';
+  hidePlayerSuggestions();
   _pendingMinecraftName = '';
   clearFb('link-request-feedback');
   clearFb('link-confirm-feedback');

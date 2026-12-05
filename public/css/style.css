@@ -1173,6 +1173,46 @@ input::placeholder { color: var(--text-muted); }
   line-height: 1.5;
 }
 .auth-field-hint { margin: -4px 0 4px; }
+
+/* Buscador de jugadores del login */
+.player-search { position: relative; }
+.player-suggestions {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.player-suggestions[hidden] { display: none; }
+.player-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.player-suggestion:hover,
+.player-suggestion.is-active { background: var(--violet-dim); }
+.player-suggestion__name { overflow-wrap: anywhere; }
+.player-suggestion__flag {
+  flex: none;
+  font-size: .72rem;
+  font-weight: 700;
+  color: var(--success, #22c55e);
+}
+.player-suggestions__empty {
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-size: .82rem;
+}
 .auth-return-hint { margin: 16px 0 10px; }
 .minecraft-name-preview {
   padding: 14px 16px;

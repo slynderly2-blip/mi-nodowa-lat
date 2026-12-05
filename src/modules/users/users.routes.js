@@ -70,7 +70,7 @@ router.get('/leaderboard', async (req, res, next) => {
 // GET /api/users/players — roster de jugadores reales (poblado por el addon).
 // La web lo usa para que el usuario elija su nombre en vez de escribirlo.
 router.get('/players', async (req, res, next) => {
-  try { res.json(await addonSvc.getKnownPlayers(req.query.limit)); } catch (e) { next(e); }
+  try { res.json(await addonSvc.getKnownPlayers(req.query.limit, req.query.q)); } catch (e) { next(e); }
 });
 
 // GET /api/users/search?q=

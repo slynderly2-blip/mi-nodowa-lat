@@ -60,6 +60,41 @@ async function registerPlayerOnWeb(player, isJoin) {
   } catch (_) {}
 }
 
+// Envía varios jugadores en una sola petición (heartbeat / arranque).
+async function registerPlayersBatch(players) {
+  try {
+    const list = [];
+    for (const p of players) {
+      try { list.push({ player: p.name, xuid: p.id ?? null }); } catch (_) {}
+    }
+    if (list.length) {
+      await httpPost(`${BACKEND_URL}/api/addon/sync-players`, { players: list });
+    }
+  } catch (_) {}
+}
+
+// Redundancia: recupera jugadores históricos desde el marcador de NodoCoins,
+// por si se perdió algún evento de entrada o el servidor se reinició.
+async function registerScoreboardPlayers() {
+  try {
+    const obj = world.scoreboard.getObjective(SCOREBOARD);
+    if (!obj) return;
+    const seen = new Map();
+    for (const p of obj.getParticipants()) {
+      try {
+        const name = String(p.displayName || "").trim();
+        if (name && name.length <= 32 && !seen.has(name.toLowerCase())) {
+          seen.set(name.toLowerCase(), { player: name, xuid: null });
+        }
+      } catch (_) {}
+    }
+    const list = [...seen.values()];
+    if (list.length) {
+      await httpPost(`${BACKEND_URL}/api/addon/sync-players`, { players: list });
+    }
+  } catch (_) {}
+}
+
 // ── Scoreboard ────────────────────────────────────────────────────────────────
 system.run(() => {
   try {
@@ -389,19 +424,29 @@ world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
   }, 40);
 });
 
-// Latido: mantiene "last_seen"/estado en línea al día para la lista de la web.
+// Latido: mantiene "last_seen"/estado en línea al día y re-registra a todos los
+// conectados en una sola petición. También sirve como respaldo del evento de entrada.
 system.runInterval(async () => {
-  for (const p of world.getAllPlayers()) {
-    try { await registerPlayerOnWeb(p, false); } catch (_) {}
+  const online = world.getAllPlayers();
+  if (online.length) {
+    try { await registerPlayersBatch(online); } catch (_) {}
   }
-}, 6000); // cada 5 minutos
+}, 1200); // cada 60 segundos
 
-// Al cargar el script, registra a quienes ya estén conectados.
+// Al cargar el script, registra a quienes ya estén conectados y recupera jugadores
+// históricos desde el marcador, para que la lista no dependa de un solo evento.
 system.runTimeout(async () => {
-  for (const p of world.getAllPlayers()) {
-    try { await registerPlayerOnWeb(p, true); } catch (_) {}
+  const online = world.getAllPlayers();
+  if (online.length) {
+    try { await registerPlayersBatch(online); } catch (_) {}
   }
+  await registerScoreboardPlayers();
 }, 200);
+
+// Re-escaneo periódico del marcador (cada 10 minutos) como redundancia extra.
+system.runInterval(async () => {
+  await registerScoreboardPlayers();
+}, 12000);
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  MOTOR DE FORMULARIOS CON REINTENTOS ROBUSTOS

@@ -300,21 +300,17 @@
     <div class="modal">
       <button class="modal-close" id="modal-login-close" aria-label="Cerrar">&#x2715;</button>
       <div id="login-step-1">
-        <p class="auth-step-indicator">Paso 1 de 3</p>
+        <p class="auth-step-indicator">Acceso rápido</p>
         <h2 class="modal-title" id="modal-login-title">Entrar a Nodowa</h2>
-        <p class="modal-subtitle">Elige tu nombre de la lista de jugadores del servidor.</p>
+        <p class="modal-subtitle">Escribe tu nombre de Minecraft y elígelo de la lista.</p>
         <form id="link-request-form" class="modal-form" novalidate>
-          <label for="link-username-select">Tu nombre de Minecraft</label>
-          <select id="link-username-select" required>
-            <option value="">Cargando jugadores...</option>
-          </select>
-          <p class="auth-field-hint" id="link-players-hint">Solo aparecen jugadores que ya entraron al servidor. Esto evita nombres incorrectos.</p>
-          <div id="link-manual-wrap" hidden>
-            <label for="link-username">Tu nombre de Minecraft (manual)</label>
-            <input type="text" id="link-username" autocomplete="off" placeholder="Ejemplo: Alex 123" maxlength="32" />
+          <label for="link-username">Tu nombre de Minecraft</label>
+          <div class="player-search">
+            <input type="text" id="link-username" autocomplete="off" required placeholder="Escribe tu nombre..." maxlength="32" aria-autocomplete="list" aria-controls="link-player-suggestions" aria-expanded="false" />
+            <div id="link-player-suggestions" class="player-suggestions" role="listbox" hidden></div>
           </div>
-          <button type="button" class="link-btn" id="link-manual-toggle" style="margin:8px 0 12px;">¿No apareces en la lista? Escríbelo manualmente</button>
-          <button type="submit" class="btn btn-primary btn-full">Continuar</button>
+          <p class="auth-field-hint" id="link-players-hint">Empieza a escribir y elige tu nombre. Solo aparecen jugadores que ya entraron al servidor.</p>
+          <button type="submit" class="btn btn-primary btn-full">Entrar</button>
           <p class="form-feedback" id="link-request-feedback" aria-live="polite"></p>
         </form>
         <p class="modal-hint">Administrador: <button class="link-btn" id="show-admin-login">entrar con contrasena</button></p>

@@ -13,6 +13,9 @@ const log     = require('../../shared/logger');
 // GET /api/addon/get-balance
 async function getBalance(playerName) {
   if (!playerName) return { ok: false, wallet: 0 };
+  // Redundancia: cualquier jugador cuyo saldo se sincroniza queda en el roster,
+  // aunque el evento de entrada se haya perdido o el addon se haya reiniciado.
+  registerPlayer(playerName, null, false).catch(() => {});
   const user = await db.get('SELECT wallet FROM users WHERE username = ? COLLATE NOCASE', [playerName]);
   return { ok: true, wallet: user?.wallet || 0 };
 }
@@ -55,25 +58,35 @@ async function registerPlayers(list) {
   for (const entry of list) {
     const name = typeof entry === 'string' ? entry : (entry?.player ?? entry?.name);
     const xuid = typeof entry === 'string' ? null : entry?.xuid;
-    const res = await registerPlayer(name, xuid, true);
+    const res = await registerPlayer(name, xuid, false);
     if (res.ok) saved++;
   }
   return { ok: true, saved };
 }
 
-// Lista pública que consume la web para el dropdown del login.
-async function getKnownPlayers(limit = 500) {
+// Lista pública que consume la web para el buscador del login.
+async function getKnownPlayers(limit = 500, q = '') {
   const parsed = parseInt(limit, 10);
-  const lim = Math.max(1, Math.min(Number.isFinite(parsed) ? parsed : 500, 2000));
+  const lim = Math.max(1, Math.min(Number.isFinite(parsed) ? parsed : 500, 5000));
+  const search = String(q || '').trim();
+  const params = [];
+  let where = '';
+  if (search) { where = 'WHERE username LIKE ?'; params.push(`%${search}%`); }
+  params.push(lim);
   const rows = await db.query(
     `SELECT username, xuid, first_seen, last_seen, join_count,
             CASE WHEN last_seen > (CURRENT_TIMESTAMP - INTERVAL '3 minutes') THEN 1 ELSE 0 END AS online
      FROM minecraft_players
+     ${where}
      ORDER BY last_seen DESC
      LIMIT ?`,
-    [lim]
+    params
   );
-  return { ok: true, players: rows };
+  const countRow = await db.get(
+    `SELECT COUNT(*)::int AS n FROM minecraft_players ${where}`,
+    search ? [`%${search}%`] : []
+  );
+  return { ok: true, total: countRow?.n ?? rows.length, players: rows };
 }
 
 // GET /api/addon/pending-deliveries
