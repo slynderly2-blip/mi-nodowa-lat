@@ -24,7 +24,10 @@ function requireAuth(req, res, next) {
 function requireAdmin(req, res, next) {
   requireAuth(req, res, (err) => {
     if (err) return next(err);
-    if (!req.user?.isAdmin) return next(new Forbidden('Se requieren permisos de administrador'));
+    // Defensa en profundidad: nunca confiar en isAdmin sin sesión verificada.
+    if (!req.user?.isAdmin || !req.user?.verified) {
+      return next(new Forbidden('Se requieren permisos de administrador'));
+    }
     next();
   });
 }

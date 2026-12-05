@@ -309,7 +309,7 @@ function navItem(section, label, active, badge = '') {
 function renderNav() {
   const nav   = $('sidebar-nav');
   const auth  = !!State.user;
-  const admin = auth && State.user.is_admin;
+  const admin = auth && State.user.is_admin && sessionVerified();
   const s     = State.section;
   const unread = State.inbox.unread > 0 ? State.inbox.unread : '';
 
@@ -373,7 +373,7 @@ function renderTopbar() {
   const name    = State.user.display_name || State.user.username || '?';
   const uname   = State.user.username || '?';
   const av      = State.user.avatar || '';
-  const isAdmin = State.user.is_admin;
+  const isAdmin = State.user.is_admin && sessionVerified();
   const fallbackUri = avatarFallbackDataUri(uname, 32);
 
   // El topbar avatar siempre muestra imagen (propia o SVG fallback)
@@ -404,7 +404,7 @@ const ADMIN   = new Set(['admin-overview','admin-orders','admin-products','admin
 
 function go(sectionId) {
   if (PRIVATE.has(sectionId) && !State.user) { openLoginModal(); return; }
-  if (ADMIN.has(sectionId) && !State.user?.is_admin) { toast('Acceso restringido', 'error'); return; }
+  if (ADMIN.has(sectionId) && (!State.user?.is_admin || !sessionVerified())) { toast('Acceso restringido', 'error'); return; }
 
   State.section = sectionId;
 

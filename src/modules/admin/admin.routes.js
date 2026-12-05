@@ -7,7 +7,9 @@ const svc    = require('./admin.service');
 const { requireAuth } = require('../auth/auth.middleware');
 
 function requireAdmin(req, res, next) {
-  if (!req.user?.isAdmin) return res.status(403).json({ ok: false, error: 'Solo admins' });
+  if (!req.user?.isAdmin || !req.user?.verified) {
+    return res.status(403).json({ ok: false, error: 'Solo admins' });
+  }
   next();
 }
 

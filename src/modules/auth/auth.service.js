@@ -22,10 +22,13 @@ function genLinkCode() {
 }
 
 function makeToken(user, verified = false) {
+  // Un token solo puede ser admin si la sesión está verificada.
+  // El login por nombre (sin /link) nunca debe heredar privilegios de admin.
+  const isAdmin = !!user.is_admin && !!verified;
   return jwt.sign(
-    { id: user.id, username: user.username, isAdmin: !!user.is_admin, verified: !!verified },
+    { id: user.id, username: user.username, isAdmin, verified: !!verified },
     cfg.jwt.secret,
-    { expiresIn: user.is_admin ? cfg.jwt.adminExpires : cfg.jwt.expiresIn }
+    { expiresIn: isAdmin ? cfg.jwt.adminExpires : cfg.jwt.expiresIn }
   );
 }
 
@@ -62,6 +65,11 @@ async function quickLogin(username) {
   }
   if (!user) throw new BadRequest('No se pudo abrir la cuenta. Intenta de nuevo.');
 
+  // Las cuentas admin no se abren por nombre: requieren el acceso con contraseña.
+  if (user.is_admin) {
+    throw new Unauthorized('Esta cuenta es de administrador. Usa el acceso de administrador.');
+  }
+
   const token = makeToken(user, false);
   log.ok(`[Auth] Entrada sin verificar: ${user.username}`);
   return { ok: true, token, verified: false, user: safeUser(user) };
@@ -84,7 +92,7 @@ async function register(username, password) {
   );
 
   const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
-  const token = makeToken(user, true);
+  const token = makeToken(user, false);
   log.ok(`[Auth] Nuevo usuario: ${username}`);
   return { ok: true, token, user: safeUser(user) };
 }
@@ -103,7 +111,7 @@ async function login(username, password) {
   if (!ok) throw new Unauthorized('Usuario o contraseña incorrectos');
 
   await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
-  const token = makeToken(user, true);
+  const token = makeToken(user, !!user.linked);
   log.ok(`[Auth] Login: ${username}`);
   return { ok: true, token, user: safeUser(user) };
 }
