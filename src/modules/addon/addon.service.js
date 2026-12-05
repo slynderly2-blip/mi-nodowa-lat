@@ -17,6 +17,65 @@ async function getBalance(playerName) {
   return { ok: true, wallet: user?.wallet || 0 };
 }
 
+// ── Roster de jugadores reales (anti-usuarios fantasma) ───────────────────────
+// El addon llama a registerPlayer cuando un jugador entra (join=true) y de forma
+// periódica como latido (join=false) para mantener last_seen al día.
+async function registerPlayer(playerName, xuid, join = true) {
+  const name = String(playerName ?? '').trim();
+  if (!name) return { ok: false, error: 'player requerido' };
+  const xuidStr = xuid ? String(xuid) : null;
+
+  const existing = await db.get(
+    'SELECT id FROM minecraft_players WHERE username = ? COLLATE NOCASE',
+    [name]
+  );
+
+  if (existing) {
+    await db.run(
+      `UPDATE minecraft_players
+       SET last_seen = CURRENT_TIMESTAMP,
+           xuid = COALESCE(?, xuid),
+           join_count = join_count + ?
+       WHERE id = ?`,
+      [xuidStr, join ? 1 : 0, existing.id]
+    );
+    return { ok: true, username: name, created: false };
+  }
+
+  await db.run(
+    'INSERT INTO minecraft_players (id, username, xuid) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+    [genId('mcp'), name, xuidStr]
+  );
+  return { ok: true, username: name, created: true };
+}
+
+async function registerPlayers(list) {
+  if (!Array.isArray(list)) throw new BadRequest('players debe ser un array');
+  let saved = 0;
+  for (const entry of list) {
+    const name = typeof entry === 'string' ? entry : (entry?.player ?? entry?.name);
+    const xuid = typeof entry === 'string' ? null : entry?.xuid;
+    const res = await registerPlayer(name, xuid, true);
+    if (res.ok) saved++;
+  }
+  return { ok: true, saved };
+}
+
+// Lista pública que consume la web para el dropdown del login.
+async function getKnownPlayers(limit = 500) {
+  const parsed = parseInt(limit, 10);
+  const lim = Math.max(1, Math.min(Number.isFinite(parsed) ? parsed : 500, 2000));
+  const rows = await db.query(
+    `SELECT username, xuid, first_seen, last_seen, join_count,
+            CASE WHEN last_seen > (CURRENT_TIMESTAMP - INTERVAL '3 minutes') THEN 1 ELSE 0 END AS online
+     FROM minecraft_players
+     ORDER BY last_seen DESC
+     LIMIT ?`,
+    [lim]
+  );
+  return { ok: true, players: rows };
+}
+
 // GET /api/addon/pending-deliveries
 async function getPendingDeliveries(playerName) {
   if (!playerName) return { ok: true, deliveries: [] };
@@ -65,8 +124,9 @@ async function addonTransfer(fromUser, toUser, amount) {
   if (!fromName || !toName) throw new BadRequest('fromUser y toUser requeridos');
   if (fromName.toLowerCase() === toName.toLowerCase()) throw new BadRequest('No puedes enviarte a ti mismo');
 
-  const sender = await db.get('SELECT id, wallet, username FROM users WHERE username = ? COLLATE NOCASE', [fromName]);
+  const sender = await db.get('SELECT id, wallet, username, linked FROM users WHERE username = ? COLLATE NOCASE', [fromName]);
   if (!sender) return { ok: false, error: 'Remitente no encontrado' };
+  if (!sender.linked) return { ok: false, error: 'Verifica tu cuenta con /link para gastar NodoCoins' };
   if (sender.wallet < amt) return { ok: false, error: `Saldo insuficiente. Tienes ${sender.wallet} NC.` };
 
   let recipient;
@@ -113,4 +173,7 @@ async function addonTransfer(fromUser, toUser, amount) {
   return { ok: true };
 }
 
-module.exports = { getBalance, getPendingDeliveries, executeDelivery, claimDelivery, ackDelivery, addonTransfer };
+module.exports = {
+  getBalance, getPendingDeliveries, executeDelivery, claimDelivery, ackDelivery, addonTransfer,
+  registerPlayer, registerPlayers, getKnownPlayers,
+};

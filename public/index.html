@@ -302,11 +302,18 @@
       <div id="login-step-1">
         <p class="auth-step-indicator">Paso 1 de 3</p>
         <h2 class="modal-title" id="modal-login-title">Entrar a Nodowa</h2>
-        <p class="modal-subtitle">Primero escribe el nombre que ves dentro de Minecraft.</p>
+        <p class="modal-subtitle">Elige tu nombre de la lista de jugadores del servidor.</p>
         <form id="link-request-form" class="modal-form" novalidate>
-          <label for="link-username">Tu nombre de Minecraft</label>
-          <input type="text" id="link-username" autocomplete="off" required placeholder="Ejemplo: Alex 123" maxlength="32" />
-          <p class="auth-field-hint">Escribe el nombre tal como aparece, con espacios entre palabras. No uses _ ni comillas. Se quitarán espacios al inicio o al final.</p>
+          <label for="link-username-select">Tu nombre de Minecraft</label>
+          <select id="link-username-select" required>
+            <option value="">Cargando jugadores...</option>
+          </select>
+          <p class="auth-field-hint" id="link-players-hint">Solo aparecen jugadores que ya entraron al servidor. Esto evita nombres incorrectos.</p>
+          <div id="link-manual-wrap" hidden>
+            <label for="link-username">Tu nombre de Minecraft (manual)</label>
+            <input type="text" id="link-username" autocomplete="off" placeholder="Ejemplo: Alex 123" maxlength="32" />
+          </div>
+          <button type="button" class="link-btn" id="link-manual-toggle" style="margin:8px 0 12px;">¿No apareces en la lista? Escríbelo manualmente</button>
           <button type="submit" class="btn btn-primary btn-full">Continuar</button>
           <p class="form-feedback" id="link-request-feedback" aria-live="polite"></p>
         </form>

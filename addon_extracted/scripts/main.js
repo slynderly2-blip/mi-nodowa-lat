@@ -47,6 +47,19 @@ async function httpPost(url, payload) {
   } catch { return null; }
 }
 
+// ── Registro de jugadores reales en la web (anti-usuarios fantasma) ──────────
+// Avisa al backend cuando un jugador entra y con latidos periódicos para que la
+// tienda ofrezca una lista de nombres válidos en el login.
+async function registerPlayerOnWeb(player, isJoin) {
+  try {
+    await httpPost(`${BACKEND_URL}/api/addon/register-player`, {
+      player: player.name,
+      xuid: player.id ?? null,
+      join: isJoin === true
+    });
+  } catch (_) {}
+}
+
 // ── Scoreboard ────────────────────────────────────────────────────────────────
 system.run(() => {
   try {
@@ -168,7 +181,7 @@ async function openBuzonMenu(player) {
         `§7Aparecerá aquí para que lo reclames cuando tú quieras.\n` +
         `§8§m────────────────────────────────────§r`
       );
-      form.button("§e§lVOLVER AL MENÚ\n§8» Regresar a la tienda", "textures/ui/arrow_left");
+      form.button("§e§lVOLVER AL MENÚ\n§8» Regresar al panel", "textures/ui/arrow_left");
       form.button("§7Cerrar", "textures/ui/cancel");
       return form;
     }, (res, p) => {
@@ -367,6 +380,7 @@ world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
   if (!initialSpawn) return;
   system.runTimeout(async () => {
     try {
+      await registerPlayerOnWeb(player, true);
       await syncBalance(player);
       system.runTimeout(async () => {
         await notifyPendingDeliveries(player);
@@ -374,6 +388,20 @@ world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
     } catch (_) {}
   }, 40);
 });
+
+// Latido: mantiene "last_seen"/estado en línea al día para la lista de la web.
+system.runInterval(async () => {
+  for (const p of world.getAllPlayers()) {
+    try { await registerPlayerOnWeb(p, false); } catch (_) {}
+  }
+}, 6000); // cada 5 minutos
+
+// Al cargar el script, registra a quienes ya estén conectados.
+system.runTimeout(async () => {
+  for (const p of world.getAllPlayers()) {
+    try { await registerPlayerOnWeb(p, true); } catch (_) {}
+  }
+}, 200);
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  MOTOR DE FORMULARIOS CON REINTENTOS ROBUSTOS
@@ -437,11 +465,11 @@ async function openMainMenu(player) {
         ? `§e§l⚡ ¡TIENES ${pendingCount} PAQUETE(S) EN TU BUZÓN!\n§7Toca en §aBuzón §7para recibirlos en tu inventario.\n\n`
         : `§7Usa §e/link §7para vincular tu cuenta y ganar §a§l+500 NC gratis§r§7.\n\n`) +
       `§8§m────────────────────────────────────§r\n` +
-      `§fSelecciona una opción del panel:`
+      "\u00a7eLa tienda se abre en el navegador del celular o PC.\n\u00a7bhttps://tienda.nodowa.lat\n\u00a77No hay TP a la tienda. /tienda solo abre este panel.\n\n\u00a7fSelecciona una opcion:"
     );
 
     form.button(
-      "§d§lTIENDA ONLINE\n§8» Rangos, kits y catálogo",
+      "\u00a7d\u00a7lCOMO ABRIR LA TIENDA WEB\n\u00a78Ver enlace y pasos",
       "textures/items/emerald"
     );
     form.button(
@@ -475,25 +503,7 @@ function openStoreInfo(player) {
   showForm(player, () => {
     const form = new ActionFormData();
     form.title("§l§d🛒   T I E N D A   O F I C I A L   🛒");
-    form.body(
-      `§r§8╭──────────────────────────────────╮\n` +
-      `§r§8│  §d§lTIENDA WEB DE NODOWA\n` +
-      `§r§8│  §7Enlace: §bhttps://${WEB_DOMAIN}\n` +
-      `§r§8╰──────────────────────────────────╯\n\n` +
-      `§6§lARTÍCULOS DESTACADOS:\n` +
-      `§a  ★ §fRangos VIP §7- Prefijos exclusivos, comandos y ventajas.\n` +
-      `§e  ⛁ §fNodocoins §7- Moneda de intercambio para compras.\n` +
-      `§b  ⚔ §fKits de Recursos §7- Armaduras, herramientas y provisiones.\n` +
-      `§d  ✦ §fLlaves y Cosméticos §7- Apertura de cajas misteriosas.\n\n` +
-      `§r§8╭──────────────────────────────────╮\n` +
-      `§r§8│  §e§l¿CÓMO RECIBES TUS COMPRAS?\n` +
-      `§r§8│  §f1. Compra en la web oficial.\n` +
-      `§r§8│  §f2. Escribe §a/tienda §fen el chat.\n` +
-      `§r§8│  §f3. Abre tu §aBuzón §fy toca Reclamar.\n` +
-      `§r§8│  §7¡Nunca perderás un artículo!\n` +
-      `§r§8╰──────────────────────────────────╯\n` +
-      `§8§m────────────────────────────────────§r`
-    );
+    form.body("\u00a76\u00a7lTIENDA WEB DE NODOWA\u00a7r\n\n\u00a7fLa tienda es una pagina de internet para comprar rangos, kits y otros productos.\n\u00a7eNo es un lugar del mapa y no hay TP a la tienda.\n\n\u00a7f1. Abre Chrome, Safari u otro navegador en tu celular o PC.\n\u00a7f2. Escribe esta direccion en la barra de arriba:\n\u00a7bhttps://tienda.nodowa.lat\n\u00a7f3. Crea una cuenta o inicia sesion en la web.\n\u00a7f4. Para vincular Minecraft, abre tu Perfil en la web y busca Vincular Minecraft.\n\u00a7f5. Vuelve al juego y escribe /link seguido del codigo que te dio la web.\n\n\u00a7aDespues de comprar: escribe /buzon en el juego y elige Reclamar.\n\u00a77/tienda solo abre este panel de ayuda, saldo y entregas. No abre el navegador.");
 
     form.button("§e§lVOLVER AL MENÚ\n§8» Regresar", "textures/ui/arrow_left");
     form.button("§7Cerrar", "textures/ui/cancel");
@@ -532,7 +542,7 @@ function openLinkMenu(player) {
       "textures/ui/check"
     );
     form.button(
-      "§e§lVOLVER AL MENÚ\n§8» Regresar a la tienda",
+      "§e§lVOLVER AL MENÚ\n§8» Regresar al panel",
       "textures/ui/arrow_left"
     );
     form.button("§7Cerrar", "textures/ui/cancel");
@@ -591,6 +601,10 @@ async function handleLink(player, code) {
     });
 
     if (result?.ok) {
+      try {
+        player.addTag("eco:linked");
+        player.setDynamicProperty("eco:linked", true);
+      } catch (_) {}
       const bonus = result.bonusAmount ?? 500;
       showForm(player, () => {
         const form = new ActionFormData();
@@ -607,7 +621,7 @@ async function handleLink(player, code) {
             : `§fTu cuenta ya está lista para comprar y recibir pedidos.\n\n`) +
           `§8§m────────────────────────────────────§r`
         );
-        form.button("§a§l✔  IR A LA TIENDA", "textures/ui/check");
+        form.button("\u00a7a\u00a7lVOLVER AL PANEL DEL JUEGO", "textures/ui/check");
         form.button("§7Cerrar", "textures/ui/cancel");
         return form;
       }, (res, p) => {
@@ -848,7 +862,7 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
     return { status: CustomCommandStatus.Success };
   }
 
-  reg("eco:tienda", "Abre el panel principal de tienda y economía",
+  reg("eco:tienda", "Ayuda de la tienda web, saldo y entregas (sin TP)",
     null, null,
     (o) => forPlayer(o, p => openMainMenu(p))
   );
@@ -864,6 +878,24 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
         openLinkMenu(p);
       }
     })
+  );
+
+  reg("eco:lin", "Alias de vinculación (/link [código])",
+    null,
+    [{ name: "codigo", type: CustomCommandParamType.Integer }],
+    (o, codigo) => forPlayer(o, p => {
+      const codeStr = codigo !== undefined ? String(codigo) : "";
+      if (codeStr) {
+        handleLink(p, codeStr);
+      } else {
+        openLinkMenu(p);
+      }
+    })
+  );
+
+  reg("eco:ayuda", "Guía y comandos del servidor",
+    null, null,
+    (o) => forPlayer(o, p => openHelpMenu(p))
   );
 
   reg("eco:buzon", "Abre tu buzón de entregas de la tienda web",
@@ -894,7 +926,7 @@ if (world.beforeEvents?.chatSend) {
           const p = world.getAllPlayers().find(x => x.name === n);
           if (p) openMainMenu(p);
         }, 4);
-      } else if (cmd === "link") {
+      } else if (cmd === "link" || cmd === "lin" || cmd === "vincular") {
         event.cancel = true;
         const n    = sender.name;
         const code = parts[1] ?? "";
@@ -908,6 +940,13 @@ if (world.beforeEvents?.chatSend) {
             }
           }
         }, 4);
+      } else if (cmd === "ayuda" || cmd === "comandos" || cmd === "help") {
+        event.cancel = true;
+        const n = sender.name;
+        system.runTimeout(() => {
+          const p = world.getAllPlayers().find(x => x.name === n);
+          if (p) openHelpMenu(p);
+        }, 4);
       } else if (cmd === "buzon" || cmd === "buzón" || cmd === "reclamar" || cmd === "mailbox") {
         event.cancel = true;
         const n = sender.name;
@@ -919,3 +958,230 @@ if (world.beforeEvents?.chatSend) {
     } catch (_) {}
   });
 }
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  MENÚ DE AYUDA Y COMANDOS (/ayuda, /comandos)
+// ─────────────────────────────────────────────────────────────────────────────
+function openHelpMenu(player) {
+  showForm(player, () => {
+    const form = new ActionFormData();
+    form.title("§l§6📖 GUÍA Y COMANDOS DE NODOWA");
+    form.body(
+      "§e§l✦ GUÍA RÁPIDA DEL SERVIDOR ✦§r\n\n" +
+      "\u00a76\u00a7lTIENDA = PAGINA WEB\u00a7r\n\u00a7fCompra rangos, kits y otros productos desde tu navegador.\n\u00a7f1. Abre Chrome o Safari en tu celular o PC.\n\u00a7f2. Escribe arriba: \u00a7bhttps://tienda.nodowa.lat\n\u00a7f3. Crea una cuenta o inicia sesion. Para vincular, busca Vincular Minecraft en tu Perfil.\n\u00a7f4. Vuelve al juego: /link seguido del codigo de la web.\n\u00a7aCompras: /buzon y luego Reclamar.\n\u00a7eNo hay TP a la tienda. /tienda abre un panel de ayuda.\n\n" +
+      "§b§l📌 COMANDOS BÁSICOS§r\n" +
+      "§e/sethome <nombre> §7» Guarda tu casa o base\n" +
+      "§e/home <nombre>    §7» Teletranspórtate a tu casa\n" +
+      "§e/tpa <jugador>    §7» Solicita teletransporte a un amigo\n" +
+      "§e/spawn            §7» Vuelve al spawn central\n" +
+      "§e/rtp              §7» Ve a la zona salvaje fuera del muro\n" +
+      "\u00a7e/tienda \u00a77> Ayuda de la web, saldo y entregas; no hace TP\n" +
+      "§e/buzon            §7» Reclama compras de la tienda web"
+    );
+    form.button("§a§lVINCULAR CUENTA (/link)\n§8» Ingresar código de la web", "textures/ui/link");
+    form.button("\u00a76\u00a7lCOMO ABRIR LA TIENDA WEB\n\u00a78Ver enlace y pasos", "textures/ui/store");
+    form.button("§c§lCERRAR\n§8» Volver al juego", "textures/ui/cancel");
+    return form;
+  }, (res, p) => {
+    if (res.selection === 0) openLinkMenu(p);
+    else if (res.selection === 1) openMainMenu(p);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  REGISTRO DE TIEMPO DE JUEGO (Para detectar jugadores antiguos)
+// ─────────────────────────────────────────────────────────────────────────────
+system.runInterval(() => {
+  try {
+    for (const p of world.getAllPlayers()) {
+      try {
+        const cur = Number(p.getDynamicProperty("nodowa:play_min") ?? 0);
+        p.setDynamicProperty("nodowa:play_min", cur + 1);
+      } catch (_) {}
+    }
+  } catch (_) {}
+}, 1200); // Cada 60 segundos suma 1 minuto de juego
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  MENSAJE DE BIENVENIDA (Solo al jugador que entra)
+// ─────────────────────────────────────────────────────────────────────────────
+const recentWelcomes = new Set();
+
+world.afterEvents.playerSpawn.subscribe((event) => {
+  try {
+    const { player, initialSpawn } = event;
+    if (!player) return;
+    if (!initialSpawn && recentWelcomes.has(player.name)) return;
+
+    recentWelcomes.add(player.name);
+    system.runTimeout(() => recentWelcomes.delete(player.name), 1200);
+
+    system.runTimeout(() => {
+      try {
+        player.sendMessage("§6§l╔═══════════════════════════════════════════════╗");
+        player.sendMessage("§6§l║           ¡BIENVENIDO A NODOWA MC!            ║");
+        player.sendMessage("§6§l╚═══════════════════════════════════════════════╝");
+        player.sendMessage("§e📌 Comandos útiles: §f/sethome§7, §f/home§7, §f/tpa§7, §f/spawn");
+        player.sendMessage("§c⚔ Zona Salvaje: §fEscribe §e/rtp §fpara salir de la muralla.");
+        player.sendMessage("\u00a7aTIENDA = PAGINA WEB para comprar rangos y kits.\n\u00a7fAbre Chrome o Safari en tu celular o PC y escribe:\n\u00a7bhttps://tienda.nodowa.lat\n\u00a7eNo hay TP a la tienda. /tienda muestra la ayuda; /buzon entrega tus compras.");
+        player.sendMessage("§d✨ Beneficio: §7¡Tener Rango VIP elimina todos los anuncios del chat!");
+        player.sendMessage("§7💡 Escribe §e/ayuda §7para ver todos los comandos.");
+        try {
+          player.playSound("random.levelup", { volume: 0.6, pitch: 1.2 });
+        } catch (_) {}
+      } catch (_) {}
+    }, 40);
+  } catch (_) {}
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  SISTEMA INTELIGENTE DE ANUNCIOS (Smart Broadcaster)
+//  • VIP / Rangos: 0 anuncios (100% libres de spam).
+//  • Antiguos / Ya Vinculados: Frecuencia muy baja (cada ~12 minutos, sin sonido).
+//  • Nuevos / No Vinculados: Frecuencia balanceada (cada 4 minutos).
+// ─────────────────────────────────────────────────────────────────────────────
+
+function isVipOrStaff(player) {
+  try {
+    const tags = player.getTags();
+    return tags.some(t => 
+      t.startsWith("rank:") || 
+      t === "vip" || 
+      t === "vipplus" || 
+      t === "mvp" || 
+      t === "mvpplus" || 
+      t === "elite" || 
+      t === "supreme" || 
+      t === "no_ads"
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function getPlayerLevel(player) {
+  if (isVipOrStaff(player)) return "VIP";
+
+  try {
+    const isLinked = player.hasTag("eco:linked") || player.getDynamicProperty("eco:linked") === true;
+    const playMins = Number(player.getDynamicProperty("nodowa:play_min") ?? 0);
+    if (isLinked || playMins >= 45 || player.hasTag("veteran")) {
+      return "VETERAN"; // Ya conoce el server o ya está vinculado
+    }
+  } catch (_) {}
+
+  return "NEW"; // Jugador nuevo o sin vincular
+}
+
+const BROADCAST_LIST = [
+  // 1. Tienda Paso a Paso y /link
+  {
+    actionbar: "\u00a76TIENDA WEB: \u00a7etienda.nodowa.lat \u00a7f| Abrela en tu navegador",
+    lines: [
+      "\u00a76\u00a7lTIENDA = PAGINA WEB\u00a7r",
+      "\u00a7fCompra rangos, kits y otros productos por internet.",
+      "\u00a7f1. Abre Chrome o Safari en tu celular o PC.",
+      "\u00a7f2. Escribe arriba: \u00a7bhttps://tienda.nodowa.lat",
+      "\u00a7eNo es un lugar del mapa. No hay TP a la tienda.",
+      "\u00a77/tienda = ayuda y saldo. /buzon = reclamar compras."
+    ]
+  },
+  // 2. Beneficios de Rango y Tienda
+  {
+    actionbar: "§d★ RANGOS VIP: §etienda.nodowa.lat §f| Sin anuncios en chat",
+    lines: [
+      "§d§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+      "§d§l   💎 RANGOS NODOWA §8» §f¡Desbloquea ventajas épicas!",
+      "§7   • Acceso a comandos exclusivos: §e/back§7, más homes y kits.",
+      "§7   • §a§lCERO ANUNCIOS: §r§7¡No volverás a ver anuncios en el chat!",
+      "\u00a77Compra en el navegador de tu celular o PC: \u00a7bhttps://tienda.nodowa.lat",
+      "§d§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ]
+  },
+  // 3. Guía de supervivencia y Comandos
+  {
+    actionbar: "§b★ COMANDOS: §e/sethome §f| §e/home §f| §e/tpa §f| §e/spawn",
+    lines: [
+      "§b§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+      "§b§l   📌 COMANDOS BÁSICOS DE SUPERVIVENCIA",
+      "§7   • §e/sethome <nombre> §7» Guarda tu base o casa.",
+      "§7   • §e/home <nombre>    §7» Regresa a tu casa guardada.",
+      "§7   • §e/tpa <jugador>    §7» Viaja con un amigo.",
+      "§7   • §e/spawn            §7» Vuelve al inicio del mapa.",
+      "§7   • §e/ayuda            §7» Abre el menú completo de comandos.",
+      "\u00a76Tienda: abre Chrome o Safari y escribe \u00a7bhttps://tienda.nodowa.lat",
+      "§b§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ]
+  },
+  // 4. Recordatorio de compras y entregas
+  {
+    actionbar: "§a★ TIENDA AUTOMÁTICA: §etienda.nodowa.lat §f| §e/buzon",
+    lines: [
+      "§a§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+      "§a§l   📦 ¿COMPRASTE EN LA WEB? §8» §fReclama al instante",
+      "\u00a77Compra en tu navegador: \u00a7bhttps://tienda.nodowa.lat",
+      "§7   Tus compras se envían directo a tu buzón con el comando §e/buzon§7.",
+      "§e   ¿Quieres saltarte estos anuncios? §7Compra un rango en la web.",
+      "§a§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ]
+  },
+  // 5. La Muralla, PvP y RTP
+  {
+    actionbar: "§c★ PVP Y ANARQUÍA: §e/rtp §fpara salir del muro (±10k)",
+    lines: [
+      "§c§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+      "§c§l   ⚔ LA GRAN MURALLA Y ZONA SALVAJE",
+      "§7   • Dentro de los 10,000 bloques: Zona pacífica (PvP OFF).",
+      "§7   • Fuera del muro: Zona de anarquía total.",
+      "§7   • Usa §e/rtp §7para teletransportarte fuera con 1 min de gracia.",
+      "\u00a76Tienda web: abre en tu navegador \u00a7bhttps://tienda.nodowa.lat",
+      "§c§m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ]
+  }
+];
+
+let broadcastCycle = 0;
+
+// Se ejecuta cada 4 minutos (4800 ticks)
+system.runInterval(() => {
+  try {
+    const allPlayers = world.getAllPlayers();
+    if (allPlayers.length === 0) return;
+
+    broadcastCycle++;
+    const currentAd = BROADCAST_LIST[(broadcastCycle - 1) % BROADCAST_LIST.length];
+    const isMajorCycle = (broadcastCycle % 3 === 0); // Cada 12 minutos (3 ciclos x 4 min)
+
+    for (const p of allPlayers) {
+      try {
+        const level = getPlayerLevel(p);
+
+        // 1. Jugadores con Rango: NUNCA reciben anuncios
+        if (level === "VIP") continue;
+
+        // 2. Jugadores Antiguos / Ya Vinculados: Solo reciben 1 vez cada 12 minutos y sin sonido
+        if (level === "VETERAN") {
+          if (!isMajorCycle) continue;
+          for (const line of currentAd.lines) {
+            p.sendMessage(line);
+          }
+          continue;
+        }
+
+        // 3. Jugadores Nuevos / No Vinculados: Reciben cada 4 minutos con alerta visual y auditiva
+        try {
+          p.playSound("note.pling", { volume: 0.4, pitch: 1.0 });
+        } catch (_) {}
+
+        try {
+          p.onScreenDisplay?.setActionBar(currentAd.actionbar);
+        } catch (_) {}
+
+        for (const line of currentAd.lines) {
+          p.sendMessage(line);
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+}, 4800); // 4 minutos = 4800 ticks

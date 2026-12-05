@@ -6,7 +6,7 @@ const multer  = require('multer');
 const path    = require('path');
 const fs      = require('fs');
 const svc     = require('./store.service');
-const { requireAuth } = require('../auth/auth.middleware');
+const { requireAuth, requireVerified } = require('../auth/auth.middleware');
 
 // ── Multer para comprobantes USDT ─────────────────────────────────
 const receiptStorage = multer.diskStorage({
@@ -43,7 +43,7 @@ router.get('/items/:id', async (req, res, next) => {
 });
 
 // POST /api/store/buy-nc
-router.post('/buy-nc', requireAuth, async (req, res, next) => {
+router.post('/buy-nc', requireAuth, requireVerified, async (req, res, next) => {
   try {
     res.json(await svc.buyWithNC(req.user.username, req.body.itemId));
   } catch (e) { next(e); }

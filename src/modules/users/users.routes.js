@@ -6,7 +6,8 @@ const multer = require('multer');
 const path   = require('path');
 const fs     = require('fs');
 const svc    = require('./users.service');
-const { requireAuth } = require('../auth/auth.middleware');
+const addonSvc = require('../addon/addon.service');
+const { requireAuth, requireVerified } = require('../auth/auth.middleware');
 
 // Configuración de multer para subir avatares
 const storage = multer.diskStorage({
@@ -40,7 +41,7 @@ router.get('/profile/:username', async (req, res, next) => {
 });
 
 // PATCH /api/users/profile  — editar perfil propio
-router.patch('/profile', requireAuth, async (req, res, next) => {
+router.patch('/profile', requireAuth, requireVerified, async (req, res, next) => {
   try {
     const { display_name, avatar } = req.body;
     res.json(await svc.updateProfile(req.user.username, { display_name, avatar }));
@@ -48,7 +49,7 @@ router.patch('/profile', requireAuth, async (req, res, next) => {
 });
 
 // POST /api/users/profile/upload-avatar  — subir imagen de avatar
-router.post('/profile/upload-avatar', requireAuth, upload.single('avatar'), async (req, res, next) => {
+router.post('/profile/upload-avatar', requireAuth, requireVerified, upload.single('avatar'), async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({ ok: false, error: 'No se recibió ningún archivo' });
@@ -64,6 +65,12 @@ router.post('/profile/upload-avatar', requireAuth, upload.single('avatar'), asyn
 // GET /api/users/leaderboard
 router.get('/leaderboard', async (req, res, next) => {
   try { res.json(await svc.getLeaderboard(parseInt(req.query.limit || '20'))); } catch (e) { next(e); }
+});
+
+// GET /api/users/players — roster de jugadores reales (poblado por el addon).
+// La web lo usa para que el usuario elija su nombre en vez de escribirlo.
+router.get('/players', async (req, res, next) => {
+  try { res.json(await addonSvc.getKnownPlayers(req.query.limit)); } catch (e) { next(e); }
 });
 
 // GET /api/users/search?q=

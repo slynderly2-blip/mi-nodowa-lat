@@ -21,12 +21,50 @@ function genLinkCode() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
-function makeToken(user) {
+function makeToken(user, verified = false) {
   return jwt.sign(
-    { id: user.id, username: user.username, isAdmin: !!user.is_admin },
+    { id: user.id, username: user.username, isAdmin: !!user.is_admin, verified: !!verified },
     cfg.jwt.secret,
     { expiresIn: user.is_admin ? cfg.jwt.adminExpires : cfg.jwt.expiresIn }
   );
+}
+
+// ── Login rápido SIN verificación ─────────────────────────────────────────────
+// Permite entrar a la cuenta eligiendo el nombre de la lista de jugadores reales.
+// La sesión queda SIN verificar: puede comprar NC/USDT y ver su cuenta, pero no
+// puede gastar NodoCoins hasta validar con /link.
+async function quickLogin(username) {
+  const nick = String(username ?? '').trim();
+  if (nick.length < 2) throw new BadRequest('Selecciona tu nombre de Minecraft');
+
+  const known = await db.get(
+    'SELECT username FROM minecraft_players WHERE username = ? COLLATE NOCASE',
+    [nick]
+  );
+  if (!known) {
+    throw new BadRequest('Ese nombre no ha entrado al servidor. Elige tu nombre de la lista.');
+  }
+
+  const canonical = known.username;
+  let user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [canonical]);
+
+  if (!user) {
+    try {
+      await db.run(
+        `INSERT INTO users (username, display_name, wallet, bank, linked, is_admin, created_at, last_active)
+         VALUES (?, ?, 0, 0, 0, 0, datetime('now'), datetime('now'))`,
+        [canonical, canonical]
+      );
+    } catch (_) { /* carrera: otro proceso lo creó */ }
+    user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [canonical]);
+  } else {
+    await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
+  }
+  if (!user) throw new BadRequest('No se pudo abrir la cuenta. Intenta de nuevo.');
+
+  const token = makeToken(user, false);
+  log.ok(`[Auth] Entrada sin verificar: ${user.username}`);
+  return { ok: true, token, verified: false, user: safeUser(user) };
 }
 
 // ── Registro ──────────────────────────────────────────────────────────────────
@@ -46,7 +84,7 @@ async function register(username, password) {
   );
 
   const user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [username]);
-  const token = makeToken(user);
+  const token = makeToken(user, true);
   log.ok(`[Auth] Nuevo usuario: ${username}`);
   return { ok: true, token, user: safeUser(user) };
 }
@@ -65,7 +103,7 @@ async function login(username, password) {
   if (!ok) throw new Unauthorized('Usuario o contraseña incorrectos');
 
   await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
-  const token = makeToken(user);
+  const token = makeToken(user, true);
   log.ok(`[Auth] Login: ${username}`);
   return { ok: true, token, user: safeUser(user) };
 }
@@ -100,7 +138,7 @@ async function adminLogin(username, password) {
     
     await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
     const token = jwt.sign(
-      { id: user.id, username: user.username, isAdmin: true },
+      { id: user.id, username: user.username, isAdmin: true, verified: true },
       cfg.jwt.secret,
       { expiresIn: cfg.jwt.adminExpires }
     );
@@ -116,7 +154,7 @@ async function adminLogin(username, password) {
 
   await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
   const token = jwt.sign(
-    { id: user.id, username: user.username, isAdmin: true },
+    { id: user.id, username: user.username, isAdmin: true, verified: true },
     cfg.jwt.secret,
     { expiresIn: cfg.jwt.adminExpires }
   );
@@ -185,7 +223,7 @@ async function verifyLink(code, playerName, xuid) {
 
   const alreadyLinked = !!user.linked;
   const bonusNc       = alreadyLinked ? 0 : 500;
-  const jwtToken      = makeToken(user);
+  const jwtToken      = makeToken(user, true);
 
   await db.transaction(async () => {
     if (!alreadyLinked) {
@@ -253,4 +291,4 @@ function safeUser(u) {
   return safe;
 }
 
-module.exports = { register, login, adminLogin, me, requestLinkCode, checkLinkStatus, generateLinkCode: requestLinkCode, verifyLink, makeToken, safeUser, genId };
+module.exports = { register, login, quickLogin, adminLogin, me, requestLinkCode, checkLinkStatus, generateLinkCode: requestLinkCode, verifyLink, makeToken, safeUser, genId };

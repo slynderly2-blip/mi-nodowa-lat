@@ -208,3 +208,23 @@ INSERT INTO config (key, value) VALUES
   ('binance_wallet', 'USDT'),
   ('link_bonus_nc', '500')
 ON CONFLICT (key) DO NOTHING;
+
+-- Roster de jugadores reales (poblado por el addon cuando entran al servidor).
+-- Evita "usuarios fantasma": la web solo ofrece nombres que existen en Minecraft.
+CREATE TABLE IF NOT EXISTS minecraft_players (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  xuid TEXT,
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  join_count INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mc_players_username_ci ON minecraft_players (LOWER(username));
+CREATE INDEX IF NOT EXISTS idx_mc_players_last_seen ON minecraft_players (last_seen DESC);
+
+-- Semilla: usuarios ya verificados (tienen XUID de una vinculación real).
+INSERT INTO minecraft_players (id, username, xuid, first_seen, last_seen, join_count)
+SELECT 'seed_' || id::text, username, xuid, created_at, last_active, 1
+FROM users
+WHERE xuid IS NOT NULL AND xuid <> ''
+ON CONFLICT DO NOTHING;

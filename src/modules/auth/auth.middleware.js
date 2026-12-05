@@ -29,4 +29,12 @@ function requireAdmin(req, res, next) {
   });
 }
 
-module.exports = { requireAuth, requireAdmin };
+// Sesión verificada con /link. Necesaria para gastar NodoCoins.
+function requireVerified(req, res, next) {
+  if (!req.user?.verified) {
+    return next(new Forbidden('Verifica tu cuenta con /link para gastar NodoCoins'));
+  }
+  next();
+}
+
+module.exports = { requireAuth, requireAdmin, requireVerified };

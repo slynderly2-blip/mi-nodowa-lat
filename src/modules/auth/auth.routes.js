@@ -30,6 +30,15 @@ router.post('/verify-link', authLimiter, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// POST /api/auth/quick-login — entrar SIN verificación eligiendo el nombre del roster.
+// La sesión queda sin verificar (no puede gastar NodoCoins hasta /link).
+router.post('/quick-login', authLimiter, async (req, res, next) => {
+  try {
+    const { username } = req.body;
+    res.json(await svc.quickLogin(username));
+  } catch (e) { next(e); }
+});
+
 // POST /api/auth/admin-login — login con usuario+contraseña solo para admins
 router.post('/admin-login', authLimiter, async (req, res, next) => {
   try {
@@ -56,7 +65,8 @@ router.post('/create-first-admin', async (req, res, next) => {
 // GET /api/auth/me — info del usuario autenticado
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
-    res.json(await svc.me(req.user.username));
+    const data = await svc.me(req.user.username);
+    res.json({ ...data, verified: !!req.user.verified });
   } catch (e) { next(e); }
 });
 

@@ -191,6 +191,7 @@ function toast(msg, type = 'info') {
 /* ── Modales ────────────────────────────────────────────────────── */
 function openModal(id)  { const e = $(id); if (e) e.hidden = false; }
 function closeModal(id) { const e = $(id); if (e) e.hidden = true;  }
+function openLoginModal() { loadKnownPlayers(); openModal('modal-login'); }
 
 function initModals() {
   document.querySelectorAll('.modal-backdrop').forEach(bd => {
@@ -233,6 +234,27 @@ function getPending() {
 }
 function parseJwt(t) { try { return JSON.parse(atob(t.split('.')[1])); } catch { return null; } }
 
+function sessionVerified() {
+  if (!State.token) return false;
+  const p = parseJwt(State.token);
+  return !!(p && p.verified);
+}
+
+async function startVerification() {
+  if (!State.user) { openLoginModal(); return; }
+  if (sessionVerified()) { toast('Tu sesión ya está verificada'); return; }
+  try {
+    const d = await POST('/auth/generate-link-code', {});
+    openModal('modal-login');
+    showLoginStep3(d);
+  } catch (e) { toast(e.message || 'No se pudo iniciar la verificación', 'error'); }
+}
+
+function requireVerification(action) {
+  toast(`Verifica tu cuenta con /link para ${action}`, 'error');
+  startVerification();
+}
+
 async function restoreSession() {
   const token = localStorage.getItem('nodowa_token');
   if (token) {
@@ -245,7 +267,7 @@ async function restoreSession() {
   const pending = getPending();
   if (pending) {
     setTimeout(() => {
-      openModal('modal-login');
+      openLoginModal();
       showLoginStep3({ code: pending.code, expiresAt: pending.expiresAt, username: pending.username });
     }, 300);
   }
@@ -334,7 +356,7 @@ function renderNav() {
 
   nav.innerHTML = html;
   nav.querySelectorAll('[data-section]').forEach(b => b.addEventListener('click', () => go(b.dataset.section)));
-  $('nav-login-btn')?.addEventListener('click', () => openModal('modal-login'));
+  $('nav-login-btn')?.addEventListener('click', () => openLoginModal());
   $('nav-logout-btn')?.addEventListener('click', doLogout);
 }
 
@@ -344,7 +366,7 @@ function renderTopbar() {
 
   if (!auth) {
     actions.innerHTML = `<button class="btn btn-primary btn-sm" id="tb-login">Entrar</button>`;
-    $('tb-login')?.addEventListener('click', () => openModal('modal-login'));
+    $('tb-login')?.addEventListener('click', () => openLoginModal());
     return;
   }
 
@@ -362,6 +384,7 @@ function renderTopbar() {
       <span class="balance-icon-svg">${ICONS.economy}</span>
       <span id="tb-balance">${fmt(State.balance.wallet)} NC</span>
     </div>
+    ${sessionVerified() ? '' : `<button class="btn btn-secondary btn-sm" id="tb-verify" title="Verifica con /link para gastar NodoCoins">Verificar</button>`}
     ${isAdmin ? `<button class="btn btn-secondary btn-sm" id="tb-admin">${ICONS.admin} Admin</button>` : ''}
     <button class="topbar-avatar" id="tb-avatar" title="${esc(name)}" aria-label="Mi perfil">
       <img src="${esc(avatarSrc)}" alt="${esc(name)}"
@@ -371,6 +394,7 @@ function renderTopbar() {
     </button>`;
 
   $('tb-avatar')?.addEventListener('click', () => go('profile'));
+  $('tb-verify')?.addEventListener('click', () => startVerification());
   $('tb-admin')?.addEventListener('click',  () => go('admin-overview'));
 }
 
@@ -379,7 +403,7 @@ const PRIVATE = new Set(['economy','orders','profile','inbox','admin-overview','
 const ADMIN   = new Set(['admin-overview','admin-orders','admin-products','admin-players','admin-sales','admin-issues','admin-payments']);
 
 function go(sectionId) {
-  if (PRIVATE.has(sectionId) && !State.user) { openModal('modal-login'); return; }
+  if (PRIVATE.has(sectionId) && !State.user) { openLoginModal(); return; }
   if (ADMIN.has(sectionId) && !State.user?.is_admin) { toast('Acceso restringido', 'error'); return; }
 
   State.section = sectionId;
@@ -418,17 +442,80 @@ function go(sectionId) {
 let _poll = null;
 let _pendingMinecraftName = '';
 
+async function loadKnownPlayers() {
+  const sel = $('link-username-select');
+  if (!sel) return;
+  const prev = sel.value;
+  try {
+    const d = await GET('/users/players?limit=1000', false);
+    const players = Array.isArray(d?.players) ? d.players : [];
+    sel.innerHTML = '';
+    if (!players.length) {
+      const o = document.createElement('option');
+      o.value = '';
+      o.textContent = 'Aún no hay jugadores registrados';
+      sel.appendChild(o);
+      return;
+    }
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = 'Selecciona tu nombre…';
+    sel.appendChild(ph);
+    for (const p of players) {
+      const o = document.createElement('option');
+      o.value = p.username;
+      o.textContent = p.online ? `${p.username}  •  en línea` : p.username;
+      sel.appendChild(o);
+    }
+    if (prev && players.some(p => p.username === prev)) sel.value = prev;
+  } catch {
+    sel.innerHTML = '<option value="">No se pudo cargar la lista (escribe tu nombre)</option>';
+  }
+}
+
 function initAuthModal() {
+  loadKnownPlayers();
+
+  $('link-manual-toggle')?.addEventListener('click', () => {
+    const wrap = $('link-manual-wrap');
+    if (!wrap) return;
+    const willShow = wrap.hidden;
+    wrap.hidden = !willShow;
+    $('link-manual-toggle').textContent = willShow
+      ? 'Ocultar campo manual'
+      : '¿No apareces en la lista? Escríbelo manualmente';
+    if (willShow) $('link-username').focus();
+  });
+
   $('link-request-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const username = $('link-username').value.trim();
-    if (!username) return;
+    const wrap = $('link-manual-wrap');
+    const manualVisible = !!wrap && !wrap.hidden;
+    const username = (manualVisible
+      ? $('link-username').value
+      : ($('link-username-select').value || '')).trim();
+    if (!username) {
+      feedback('link-request-feedback', 'Selecciona tu nombre de la lista o escríbelo manualmente.', true);
+      return;
+    }
     clearFb('link-request-feedback');
-    _pendingMinecraftName = username;
-    setText('confirmed-minecraft-name', username);
-    $('login-step-1').hidden = true;
-    $('login-step-2').hidden = false;
-    $('link-confirm-feedback').textContent = '';
+    const btn = e.submitter;
+    if (btn) { btn.disabled = true; btn.textContent = 'Entrando...'; }
+    try {
+      const d = await POST('/auth/quick-login', { username }, false);
+      saveSession(d.token, d.user);
+      closeModal('modal-login'); resetLogin();
+      await afterLogin();
+      if (sessionVerified()) {
+        toast(`Bienvenido, ${d.user.display_name || d.user.username}`);
+      } else {
+        toast('Entraste sin verificar. Compra NC/USDT cuando quieras; para gastar NC usa /link.', 'success');
+      }
+    } catch (err) {
+      feedback('link-request-feedback', err.message, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
+    }
   });
 
   $('btn-confirm-name').addEventListener('click', async e => {
@@ -445,7 +532,9 @@ function initAuthModal() {
   $('btn-edit-name').addEventListener('click', () => {
     $('login-step-2').hidden = true;
     $('login-step-1').hidden = false;
-    $('link-username').focus();
+    const wrap = $('link-manual-wrap');
+    if (wrap && !wrap.hidden) $('link-username').focus();
+    else $('link-username-select')?.focus();
   });
 
   $('btn-copy-link-command').addEventListener('click', async e => {
@@ -542,6 +631,12 @@ function resetLogin() {
   $('login-step-3').hidden    = true;
   $('login-admin-panel').hidden = true;
   $('link-username').value    = '';
+  const _wrap = $('link-manual-wrap');
+  if (_wrap) _wrap.hidden = true;
+  const _toggle = $('link-manual-toggle');
+  if (_toggle) _toggle.textContent = '¿No apareces en la lista? Escríbelo manualmente';
+  const _sel = $('link-username-select');
+  if (_sel) _sel.value = '';
   _pendingMinecraftName = '';
   clearFb('link-request-feedback');
   clearFb('link-confirm-feedback');
@@ -721,7 +816,8 @@ function initCatalogSearch() {
 /* ── Compra NC ──────────────────────────────────────────────────── */
 let _buyNC = null;
 function openBuyNC(id) {
-  if (!State.user) { openModal('modal-login'); return; }
+  if (!State.user) { openLoginModal(); return; }
+  if (!sessionVerified()) { requireVerification('gastar NodoCoins'); return; }
   const item = State.catalog.items.find(i => i.id === id);
   if (!item) return;
   _buyNC = id;
@@ -769,7 +865,7 @@ let _buyUSDT = null;
 let _receiptUrl = null; // URL del comprobante ya subido
 
 function openBuyUSDT(id) {
-  if (!State.user) { openModal('modal-login'); return; }
+  if (!State.user) { openLoginModal(); return; }
   const item = State.catalog.items.find(i => i.id === id);
   if (!item) return;
   _buyUSDT = id;
@@ -976,8 +1072,9 @@ function initEconomy() {
     const to = $('transfer-to').value.trim();
     const am = parseInt($('transfer-amount').value, 10);
     if (!to || !am) return;
+    if (!sessionVerified()) { requireVerification('transferir NodoCoins'); return; }
     try {
-      await POST('/wallet/transfer', { fromUser: State.user.username, toUser: to, amount: am });
+      await POST('/wallet/transfer-web', { toUser: to, amount: am });
       await refreshBalance(); renderTopbar();
       $('transfer-to').value = ''; $('transfer-amount').value = '';
       setText('econ-wallet', `${fmt(State.balance.wallet)} NC`);
@@ -1015,6 +1112,7 @@ async function submitWalletAction(e) {
   const amount = parseInt($('wallet-action-amount').value, 10);
   if (!amount || amount < 1) return;
   clearFb('wallet-action-feedback');
+  if (!sessionVerified()) { closeModal('modal-wallet-action'); requireVerification('mover NodoCoins'); return; }
   const btn = e.submitter; btn.disabled = true;
   try {
     const ep = _walletAction === 'deposit' ? '/wallet/deposit-bank' : '/wallet/withdraw-bank';
@@ -1075,7 +1173,9 @@ async function loadProfile() {
       <div class="profile-stat"><span class="profile-stat__val">${fmt(State.balance.wallet)}</span><span class="profile-stat__label">En mano</span></div>
       <div class="profile-stat"><span class="profile-stat__val">${fmt(State.balance.bank)}</span><span class="profile-stat__label">En banco</span></div>
     </div>
-    ${u.linked ? '<div class="profile-linked-badge">Cuenta MC vinculada</div>' : ''}
+    ${sessionVerified()
+      ? '<div class="profile-linked-badge">Sesión verificada — puedes gastar NC</div>'
+      : '<div class="profile-linked-badge" style="background:#b45309">Sin verificar — usa /link para gastar NodoCoins</div>'}
   `);
   
   // Hacer el avatar clickeable para subir foto
@@ -1096,14 +1196,13 @@ async function loadProfile() {
   if (dn) dn.value = u.display_name || '';
 
   // link status
-  if (u.linked) {
+  if (sessionVerified()) {
     setHTML('link-status', `<p class="link-ok">Vinculado como <strong>${esc(name)}</strong></p>`);
   } else {
     setHTML('link-status', `
-      <p class="link-hint">Vincula tu cuenta de Minecraft para recibir tus compras en el servidor.</p>
-      <button class="btn btn-primary btn-sm" id="btn-gen-link">Generar codigo de vinculacion</button>
-      <div id="link-code-result"></div>`);
-    $('btn-gen-link')?.addEventListener('click', genLinkCode);
+      <p class="link-hint">Verifica tu cuenta con <strong>/link</strong> para gastar NodoCoins. Comprar NC o USDT no requiere verificación.</p>
+      <button class="btn btn-primary btn-sm" id="btn-gen-link">Verificar mi cuenta</button>`);
+    $('btn-gen-link')?.addEventListener('click', startVerification);
   }
 }
 
@@ -1127,6 +1226,7 @@ function initProfileEdit() {
   $('edit-avatar-file')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (!sessionVerified()) { e.target.value = ''; requireVerification('cambiar tu foto de perfil'); return; }
     
     clearFb('profile-edit-feedback');
     feedback('profile-edit-feedback', 'Subiendo foto...');
@@ -1165,6 +1265,7 @@ function initProfileEdit() {
     clearFb('profile-edit-feedback');
     const display_name = $('edit-display-name').value.trim();
     const btn = e.submitter; btn.disabled = true;
+    if (!sessionVerified()) { btn.disabled = false; requireVerification('editar tu perfil'); return; }
     
     try {
       if (!display_name) {

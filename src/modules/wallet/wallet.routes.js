@@ -3,7 +3,7 @@
 
 const router = require('express').Router();
 const svc    = require('./wallet.service');
-const { requireAuth } = require('../auth/auth.middleware');
+const { requireAuth, requireVerified } = require('../auth/auth.middleware');
 const { addonLimiter } = require('../../shared/rateLimit');
 
 // GET /api/wallet/balance
@@ -30,11 +30,19 @@ router.post('/withdraw-bank', requireAuth, async (req, res, next) => {
   try { res.json(await svc.withdrawBank(req.user.username, req.body.amount)); } catch (e) { next(e); }
 });
 
-// POST /api/wallet/transfer (también llamado desde addon)
+// POST /api/wallet/transfer — usado por el addon (servidor de confianza)
 router.post('/transfer', addonLimiter, async (req, res, next) => {
   try {
     const { fromUser, from, toUser, to, amount } = req.body;
     res.json(await svc.transfer(fromUser || from, toUser || to, amount));
+  } catch (e) { next(e); }
+});
+
+// POST /api/wallet/transfer-web — transferencia desde la web (requiere sesión verificada)
+router.post('/transfer-web', requireAuth, requireVerified, async (req, res, next) => {
+  try {
+    const { toUser, amount } = req.body;
+    res.json(await svc.transfer(req.user.username, toUser, amount));
   } catch (e) { next(e); }
 });
 
