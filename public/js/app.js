@@ -384,8 +384,8 @@ function renderTopbar() {
       <span class="balance-icon-svg">${ICONS.economy}</span>
       <span id="tb-balance">${fmt(State.balance.wallet)} NC</span>
     </div>
-    ${sessionVerified() ? '' : `<button class="btn btn-secondary btn-sm" id="tb-verify" title="Verifica con /link para gastar NodoCoins">Verificar</button>`}
-    ${isAdmin ? `<button class="btn btn-secondary btn-sm" id="tb-admin">${ICONS.admin} Admin</button>` : ''}
+    ${sessionVerified() ? '' : `<button class="btn btn-secondary btn-sm topbar-verify" id="tb-verify" title="Verifica con /link para gastar NodoCoins" aria-label="Verificar cuenta"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="topbar-verify__text">Verificar</span></button>`}
+    ${isAdmin ? `<button class="btn btn-secondary btn-sm topbar-admin" id="tb-admin">${ICONS.admin}<span class="topbar-admin__text">Admin</span></button>` : ''}
     <button class="topbar-avatar" id="tb-avatar" title="${esc(name)}" aria-label="Mi perfil">
       <img src="${esc(avatarSrc)}" alt="${esc(name)}"
            style="width:100%;height:100%;border-radius:50%;object-fit:cover;image-rendering:${av ? 'auto' : 'pixelated'};"
