@@ -51,6 +51,11 @@ async function quickLogin(username) {
   const canonical = known.username;
   let user = await db.get('SELECT * FROM users WHERE username = ? COLLATE NOCASE', [canonical]);
 
+  // Las cuentas admin no se abren por nombre: requieren el acceso con contraseña.
+  if (user && user.is_admin) {
+    throw new Unauthorized('Esta cuenta es de administrador. Usa el acceso de administrador.');
+  }
+
   if (!user) {
     try {
       await db.run(
@@ -64,11 +69,6 @@ async function quickLogin(username) {
     await db.run(`UPDATE users SET last_active = datetime('now') WHERE id = ?`, [user.id]);
   }
   if (!user) throw new BadRequest('No se pudo abrir la cuenta. Intenta de nuevo.');
-
-  // Las cuentas admin no se abren por nombre: requieren el acceso con contraseña.
-  if (user.is_admin) {
-    throw new Unauthorized('Esta cuenta es de administrador. Usa el acceso de administrador.');
-  }
 
   const token = makeToken(user, false);
   log.ok(`[Auth] Entrada sin verificar: ${user.username}`);
