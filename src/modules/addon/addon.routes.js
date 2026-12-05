@@ -53,7 +53,13 @@ router.post('/register-player', addonLimiter, async (req, res, next) => {
 router.post('/sync-players', addonLimiter, async (req, res, next) => {
   try {
     const body = req.body || {};
-    res.json(await svc.registerPlayers(body.players, { seen: body.seen !== false, join: body.join === true }));
+    const players = body.players;
+    // Protección extra: un lote grande de nombres sin XUID es histórico (no están
+    // conectados), aunque un addon viejo no mande "seen". Evita falsos "en línea".
+    const looksHistorical = Array.isArray(players) && players.length >= 50 &&
+      players.every((p) => !p || !(p.xuid ?? p.id));
+    const seen = body.seen !== undefined ? body.seen !== false : !looksHistorical;
+    res.json(await svc.registerPlayers(players, { seen, join: body.join === true }));
   } catch (e) { next(e); }
 });
 
