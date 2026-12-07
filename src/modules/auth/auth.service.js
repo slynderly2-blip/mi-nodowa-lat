@@ -230,21 +230,14 @@ async function verifyLink(code, playerName, xuid) {
   if (!user) return { ok: false, error: 'Usuario no encontrado' };
 
   const alreadyLinked = !!user.linked;
-  const bonusNc       = alreadyLinked ? 0 : 500;
   const jwtToken      = makeToken(user, true);
 
   await db.transaction(async () => {
     if (!alreadyLinked) {
-      // Primera vinculación: actualizar datos y dar bono
+      // Primera vinculación: solo actualizar los datos de la cuenta
       await db.run(
         `UPDATE users SET linked = 1, xuid = ?, display_name = ?, last_active = datetime('now') WHERE id = ?`,
         [xuid || null, playerName, user.id]
-      );
-      await db.run(`UPDATE users SET wallet = wallet + ? WHERE id = ?`, [bonusNc, user.id]);
-      await db.run(
-        `INSERT INTO transactions (id, from_user, to_user, amount, type, note)
-         VALUES (?, 'SYSTEM', ?, ?, 'BONUS', 'Bono de vinculación Minecraft')`,
-        [genId('tx'), username, bonusNc]
       );
     } else {
       // Relogin: solo actualizar last_active
@@ -259,7 +252,7 @@ async function verifyLink(code, playerName, xuid) {
   });
 
   log.ok(`[Auth] ${alreadyLinked ? 'Relogin' : 'Vinculación'}: ${username} ↔ ${playerName}`);
-  return { ok: true, bonusAmount: bonusNc, bonusAwarded: !alreadyLinked };
+  return { ok: true };
 }
 
 // ── Verificar si el código ya fue usado (polling desde el frontend) ────────────

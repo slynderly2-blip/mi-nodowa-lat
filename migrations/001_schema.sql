@@ -232,5 +232,4 @@ INSERT OR IGNORE INTO config (key, value) VALUES
   ('currency_name',   'Nodocoins'),
   ('currency_symbol', 'NC'),
   ('binance_pay_id',  '1255344898'),
-  ('binance_wallet',  'USDT'),
-  ('link_bonus_nc',   '500');
+  ('binance_wallet',  'USDT');

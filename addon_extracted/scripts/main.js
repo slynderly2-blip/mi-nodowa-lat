@@ -517,7 +517,7 @@ async function openMainMenu(player) {
       `§r§8╰──────────────────────────────────╯\n\n` +
       (pendingCount > 0
         ? `§e§l⚡ ¡TIENES ${pendingCount} PAQUETE(S) EN TU BUZÓN!\n§7Toca en §aBuzón §7para recibirlos en tu inventario.\n\n`
-        : `§7Usa §e/link §7para vincular tu cuenta y ganar §a§l+500 NC gratis§r§7.\n\n`) +
+        : `§7Usa §e/link §7para vincular tu cuenta.\n\n`) +
       `§8§m────────────────────────────────────§r\n` +
       "\u00a7eLa tienda se abre en el navegador del celular o PC.\n\u00a7bhttps://tienda.nodowa.lat\n\u00a77No hay TP a la tienda. /tienda solo abre este panel.\n\n\u00a7fSelecciona una opcion:"
     );
@@ -535,7 +535,7 @@ async function openMainMenu(player) {
       "textures/items/gold_ingot"
     );
     form.button(
-      "§9§lVINCULAR CUENTA\n§8» Guía y activación (+500 NC)",
+      "§9§lVINCULAR CUENTA\n§8» Guía y activación",
       "textures/items/paper"
     );
     form.button(
@@ -582,17 +582,12 @@ function openLinkMenu(player) {
       `§e  2. §fCrea una cuenta o inicia sesión.\n` +
       `§e  3. §fVe a tu Perfil y haz clic en §e"Vincular Minecraft"§f.\n` +
       `§e  4. §fCopia tu código personal de 6 dígitos.\n\n` +
-      `§r§8╭──────────────────────────────────╮\n` +
-      `§r§8│  §6§l¡RECOMPENSA EXCLUSIVA!\n` +
-      `§r§8│  §7Al vincularte recibirás gratis:\n` +
-      `§r§8│  §a§l+500 NODOCOINS §r§7directo a tu cuenta.\n` +
-      `§r§8╰──────────────────────────────────╯\n` +
       `§8§m────────────────────────────────────§r\n` +
       `§7¿Ya tienes tu código? Puedes ingresarlo aquí mismo:`
     );
 
     form.button(
-      "§a§lINGRESAR CÓDIGO AHORA\n§8» Validar y recibir +500 NC",
+      "§a§lINGRESAR CÓDIGO AHORA\n§8» Validar vinculación",
       "textures/ui/check"
     );
     form.button(
@@ -659,7 +654,6 @@ async function handleLink(player, code) {
         player.addTag("eco:linked");
         player.setDynamicProperty("eco:linked", true);
       } catch (_) {}
-      const bonus = result.bonusAmount ?? 500;
       showForm(player, () => {
         const form = new ActionFormData();
         form.title("§l§a✔   ¡VINCULACIÓN EXITOSA!   ✔");
@@ -669,10 +663,7 @@ async function handleLink(player, code) {
           `§r§8│  §7Jugador: §b§l${player.name}§r\n` +
           `§r§8│  §7Portal:  §d${WEB_DOMAIN}\n` +
           `§r§8╰──────────────────────────────────╯\n\n` +
-          (result.bonusAwarded
-            ? `§6🎁 ¡Premio de bienvenida activado!\n` +
-              `§e§l+${bonus.toLocaleString()} Nodocoins §r§fagregados a tu billetera.\n\n`
-            : `§fTu cuenta ya está lista para comprar y recibir pedidos.\n\n`) +
+          `§fTu cuenta ya está lista para comprar y recibir pedidos.\n\n` +
           `§8§m────────────────────────────────────§r`
         );
         form.button("\u00a7a\u00a7lVOLVER AL PANEL DEL JUEGO", "textures/ui/check");
