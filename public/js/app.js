@@ -860,7 +860,7 @@ function renderCatalogItems(items = State.catalog.items, append = false) {
         ${hasNC   ? `<button class="btn btn-primary btn-sm btn-buy-nc" data-id="${esc(item.id)}">Comprar con NC</button>`   : ''}
         ${hasUSDT ? `<button class="btn btn-teal btn-sm btn-buy-usdt"  data-id="${esc(item.id)}">Pagar con USDT</button>`  : ''}
         ${hasCard ? `<button class="btn btn-card btn-sm btn-buy-card" data-id="${esc(item.id)}">Comprar con tarjeta 💳</button>` : ''}
-        ${item.hotmart_url ? `<a href="${item.hotmart_url}" target="_blank" class="btn btn-hotmart btn-sm" style="background:#ff3e3e; border-color:#ff3e3e;">Pagar en Hotmart</a>` : ''}
+        ${item.hotmart_url ? `<a href="${item.hotmart_url}" target="_blank" class="btn btn-hotmart btn-sm" style="background:var(--danger); border-color:var(--danger);">Pagar en Hotmart</a>` : ''}
       </div>
     </article>`;
   }).join('');
@@ -1802,6 +1802,123 @@ function initBinanceConfig() {
 // Cerrar modal comprobante
 function initReceiptModal() {
   $('modal-receipt-view-close')?.addEventListener('click', () => closeModal('modal-receipt-view'));
+}
+
+/* ── COMPRA POR RECIBO (para Hotmart / tarjeta con captcha) ──────────── */
+function openBuyReceipt(id) {
+  if (!State.user) { openLoginModal(); return; }
+  const item = State.catalog.items.find(i => i.id === id);
+  if (!item) return;
+  _buyReceipt = id;
+  clearFb('buy-receipt-feedback');
+  $('buy-receipt-txid').value = '';
+  $('buy-receipt-img').value = '';
+  $('buy-receipt-preview').style.display = 'none';
+  $('buy-receipt-placeholder').style.display = 'flex';
+
+  setHTML('modal-buy-receipt-body', `
+    <div class="confirm-row"><span class="confirm-name">${esc(item.name)}</span></div>
+    ${item.description ? `<p class="confirm-desc">${esc(item.description)}</p>` : ''}
+    <div class="confirm-price">
+      <span>Total</span><span class="price-tag price-tag--usdt">$${item.price_usdt} USDT</span>
+    </div>
+    <div class="receipt-upload-area">
+      <label for="buy-receipt-img" class="receipt-upload-label">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        Subir comprobante de pago (imagen)
+      </label>
+      <input type="file" id="buy-receipt-img" accept="image/*" hidden />
+      <div id="buy-receipt-placeholder" class="receipt-placeholder">
+        <p>Arrastra o haz clic para subir una imagen (PNG, JPG, JPEG)</p>
+      </div>
+      <img id="buy-receipt-preview" class="receipt-preview" src="" alt="Vista previa" />
+      <div class="receipt-info">
+        <div>
+          <span>Referencia / TxID:</span>
+          <input type="text" id="buy-receipt-txid" placeholder="Ej: TX123456ABCDEF" />
+        </div>
+        <div id="buy-receipt-feedback" class="feedback"></div>
+      </div>
+    </div>`);
+
+  openModal('modal-buy-receipt');
+}
+
+function initBuyReceiptUpload() {
+  const area       = $('buy-receipt-area')   || $('buy-receipt-placeholder');
+  const input      = $('buy-receipt-img');
+  const preview    = $('buy-receipt-preview');
+  const placeholder = $('buy-receipt-placeholder');
+
+  if (!area || !input) return;
+
+  // Click en el área abre el file picker
+  area.addEventListener('click', () => input?.click());
+
+  // Drag & drop
+  area.addEventListener('dragover', e => { e.preventDefault(); area.classList.add('drag-over'); });
+  area.addEventListener('dragleave', () => area.classList.remove('drag-over'));
+  area.addEventListener('drop', e => {
+    e.preventDefault();
+    area.classList.remove('drag-over');
+    const file = e.dataTransfer?.files[0];
+    if (file) handleReceiptFile(file);
+  });
+
+  input.addEventListener('change', () => {
+    if (input.files[0]) handleReceiptFile(input.files[0]);
+  });
+
+  function handleReceiptFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      preview.src = e.target.result;
+      preview.style.display = 'block';
+      placeholder.style.display = 'none';
+    };
+    reader.readAsDataURL(file);
+  }
+}
+
+/* ── Submit orden por recibo ──────────────────────────────────────── */
+async function submitReceipt(e) {
+  e.preventDefault();
+  if (!_buyReceipt) return;
+  const txid = $('buy-receipt-txid').value.trim();
+  const fileInput = $('buy-receipt-img');
+  clearFb('buy-receipt-feedback');
+  const btn = e.submitter; btn.disabled = true; btn.textContent = 'Enviando...';
+
+  try {
+    // 1. Subir comprobante si se seleccionó uno
+    if (fileInput.files[0]) {
+      feedback('buy-receipt-feedback', 'Subiendo comprobante...');
+      const formData = new FormData();
+      formData.append('receipt', fileInput.files[0]);
+      const uploadRes = await fetch('/api/store/upload-receipt', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${State.token}` },
+        body: formData
+      });
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok) throw new Error(uploadData.error || 'Error al subir imagen');
+      _receiptUrl = uploadData.url;
+    }
+
+    // 2. Enviar pedido con txid + receiptImage
+    await POST('/store/submit-order', { itemId: _buyReceipt, txid, receiptImage: _receiptUrl || '' });
+    closeModal('modal-buy-receipt');
+    toast('Pedido enviado. El admin lo revisará pronto.', 'info');
+    _buyReceipt = null; _receiptUrl = null;
+  } catch (err) {
+    feedback('buy-receipt-feedback', err.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Enviar pedido';
+  }
 }
 
 /* ── ADMIN: Config de pagos (sección dedicada) ──────────────────── */
