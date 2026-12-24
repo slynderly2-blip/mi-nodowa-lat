@@ -860,6 +860,7 @@ function renderCatalogItems(items = State.catalog.items, append = false) {
         ${hasNC   ? `<button class="btn btn-primary btn-sm btn-buy-nc" data-id="${esc(item.id)}">Comprar con NC</button>`   : ''}
         ${hasUSDT ? `<button class="btn btn-teal btn-sm btn-buy-usdt"  data-id="${esc(item.id)}">Pagar con USDT</button>`  : ''}
         ${hasCard ? `<button class="btn btn-card btn-sm btn-buy-card" data-id="${esc(item.id)}">Comprar con tarjeta 💳</button>` : ''}
+        ${item.hotmart_url ? `<a href="${item.hotmart_url}" target="_blank" class="btn btn-hotmart btn-sm" style="background:#ff3e3e; border-color:#ff3e3e;">Pagar en Hotmart</a>` : ''}
       </div>
     </article>`;
   }).join('');
