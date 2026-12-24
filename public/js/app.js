@@ -202,6 +202,7 @@ function initModals() {
   });
   [['modal-login-close','modal-login'],['modal-buy-nc-close','modal-buy-nc'],
    ['modal-buy-usdt-close','modal-buy-usdt'],['modal-buy-card-close','modal-buy-card'],
+   ['modal-buy-unified-close','modal-buy-unified'],
    ['modal-wallet-action-close','modal-wallet-action'],
    ['modal-admin-user-close','modal-admin-user'],['modal-player-profile-close','modal-player-profile'],
   ].forEach(([btn, modal]) => {
@@ -1235,136 +1236,168 @@ async function handleCardReturn() {
 }
 
 /* ── COMPRA UNIFICADA ──────────────────────────────────────────────── */
+let _buyUnified = null;
+
 function openBuyUnified(id) {
   if (!State.user) { openLoginModal(); return; }
   const item = State.catalog.items.find(i => i.id === id);
   if (!item) return;
 
   _buyUnified = id;
+  _receiptUrl = null;
   clearFb('buy-unified-feedback');
 
   const card = cardAvailability();
   const direct = !!item.hotmart_url;
-  const hasNC   = item.price_coins > 0;
-  const hasUSDT = item.price_usdt  > 0;
-  const cardUsd = card.enabled && cardPriceUsd(item);
-  const hasCard = card.enabled && cardUsd > 0;
+  const hasUSDT = Number(item.price_usdt) > 0;
+  const cardUsd = card.enabled ? cardPriceUsd(item) : 0;
+  const hasCard = card.enabled && cardUsd > 0 && (direct || card.hasPackages);
 
-  // Determinar qué opciones están disponibles
-  const binanceAvailable = hasUSDT || true; // Siempre disponible si hay precio USDT
-  const cardAvailable   = hasCard || direct;
+  if (!hasUSDT && !hasCard) {
+    _buyUnified = null;
+    toast('Este artículo no tiene un método de pago disponible', 'error');
+    return;
+  }
 
   setHTML('modal-buy-unified-body', `
-    <div class="unified-payment-options">
+    <form id="unified-form" class="modal-form" novalidate>
+      <div class="unified-payment-options">
 
-      <!-- Opción 1: Binance Pay / USDT -->
-      ${hasUSDT ? `
-      <div class="up-option up-binance">
-        <div class="up-option-header">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="1" y="4" width="22" height="20" rx="2" ry="2"/>
-            <circle cx="8.5" cy="8.5" r="1.5"/>
-            <line x1="21" y1="12" x2="15" y2="12"/>
-            <line x1="21" y1="18" x2="15" y2="18"/>
-          </svg>
-          <span>Pagar con Binance Pay / USDT</span>
-        </div>
-        <div class="up-option-body">
-          <div class="up-qr-wrapper">
-            ${State.binanceQrUrl ? `<img src="${State.binanceQrUrl}" alt="QR Binance Pay" class="up-qr">` : `<div class="up-qr-placeholder">Cargando QR...</div>`}
-          </div>
-          <div>
-            <span>Binance Pay ID:</span>
-            <span style="font-weight:600;color:var(--text-primary)" id="up-binance-pay-id">${State.binancePayId || '—'}</span>
-          </div>
-          ${State.binanceQrUrl ? `<a href="${State.binanceQrUrl}" download="binance-qr.png" class="up-download-qr">Descargar QR</a>` : ''}
-          ${hasUSDT ? `<p class="up-amount">Total: $${item.price_usdt} USDT</p>` : ''}
-        </div>
-      </div>` : ''}
-
-      <!-- Opción 2: Tarjeta / Hotmart -->
-      ${cardAvailable ? `
-      <div class="up-option up-card">
-        <div class="up-option-header">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M17 2H15v4h2v2h-2v4h2a5 5 0 0 1 5 5v3a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-3a5 5 0 0 1 5-5h2v-2h-2v-4h2a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v4H3v2h2v4A2 2 0 0 0 5 15h2v-2H5v-4h2z"/>
-            <circle cx="9" cy="9" r="1"/>
-            <line x1="1" y1="1" x2="23" y2="23"/>
-            <line x1="1" y1="23" x2="23" y2="1"/>
-          </svg>
-          <span>Pagar con Tarjeta / Hotmart</span>
-        </div>
-        <div class="up-option-body">
-          ${direct ? `
-            <p>Link directo a Hotmart</p>
-            <p class="up-amount">Total: $${cardUsd.toFixed(2)} USDT + recargo</p>
-          ` : card.hasPackages ? `
-            <label for="up-card-package">Paquete de Nodocoins:</label>
-            <select id="up-card-package">
-              ${card.packages.map(p => `<option value="${p.id}">${p.name} — ${p.give_coins} NC</option>`).join('')}
-            </select>
-            <p class="up-amount">Total: US$ ${cardUsd.toFixed(2)}</p>
-          ` : ''}
-          ${!direct && !card.hasPackages ? `<p class="form-help">Contacta al admin para datos de pago.</p>` : ''}
-        </div>
-      </div>` : ''}
-
-      <!-- Opción 3: Subir comprobante -->
-      ${hasNC || hasUSDT || cardAvailable ? `
-      <div class="up-option up-receipt">
-        <div class="up-option-header">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M13 2L3 14h9l-1 8 10-8h-9l1-8z"/>
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-            <line x1="3" y1="9" x2="21" y2="9"/>
-            <line x1="9" y1="21" x2="9" y2="3"/>
-          </svg>
-          <span>Subir comprobante de pago</span>
-        </div>
-        <div class="up-option-body">
-          <p>Sube una captura del comprobante después de pagar</p>
-          <div class="receipt-upload-area" style="margin-top:12px;">
-            <label for="unified-receipt-img" class="receipt-upload-label">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="7 10 12 15 17 10"/>
-                <line x1="12" y1="15" x2="12" y2="3"/>
+        <!-- Opción 1: Binance Pay / USDT -->
+        ${hasUSDT ? `
+        <div class="up-option up-binance">
+          <div class="up-option-header">
+            <span class="up-option-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="1" y="4" width="22" height="20" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <line x1="21" y1="12" x2="15" y2="12"/>
+                <line x1="21" y1="18" x2="15" y2="18"/>
               </svg>
-              Subir imagen
-            </label>
-            <input type="file" id="unified-receipt-img" accept="image/*" hidden />
-            <div id="unified-receipt-placeholder" class="receipt-placeholder">
-              <p>Arrastra o haz clic para subir una imagen (PNG, JPG, JPEG)</p>
-            </div>
-            <img id="unified-receipt-preview" class="receipt-preview" src="" alt="Vista previa" />
+            </span>
+            <span class="up-option-title">Binance Pay / USDT</span>
+            <span class="up-option-total">$${esc(item.price_usdt)} USDT</span>
           </div>
-          <div class="receipt-info" style="margin-top:12px;">
-            <div>
-              <span>Referencia / TxID:</span>
-              <input type="text" id="unified-receipt-txid" placeholder="Ej: TX123456ABCDEF" />
+          <div class="up-option-body">
+            <div class="up-qr-wrapper" id="up-binance-qr-wrap">
+              <div class="up-qr-placeholder">Cargando QR...</div>
             </div>
-            <div id="buy-unified-feedback" class="feedback" style="margin-top:8px;"></div>
+            <div class="up-binance-info">
+              <div class="up-info-row">
+                <span class="up-info-label">Red / Billetera</span>
+                <span class="up-info-value" id="up-binance-wallet">—</span>
+              </div>
+              <div class="up-info-row">
+                <span class="up-info-label">Binance Pay ID</span>
+                <span class="up-info-value" id="up-binance-pay-id">—</span>
+              </div>
+              <a href="#" id="up-download-qr" class="up-download-qr" download="binance-pay-qr" hidden>Descargar QR</a>
+            </div>
           </div>
-        </div>
-      </div>` : ''}
+        </div>` : ''}
 
-    </div>`);
+        <!-- Opción 2: Tarjeta / Hotmart -->
+        ${hasCard ? `
+        <div class="up-option up-card">
+          <div class="up-option-header">
+            <span class="up-option-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="1" y="4" width="22" height="16" rx="2" ry="2"/>
+                <line x1="1" y1="10" x2="23" y2="10"/>
+              </svg>
+            </span>
+            <span class="up-option-title">${direct ? 'Tarjeta / Hotmart' : 'Recargar con tarjeta'}</span>
+            <span class="up-option-total">US$ ${cardUsd.toFixed(2)}</span>
+          </div>
+          <div class="up-option-body">
+            <p class="up-option-text">Paga de forma segura con tarjeta a través de Hotmart. Tu compra se acredita automáticamente al confirmarse el pago.</p>
+            <button type="button" class="btn btn-card btn-full" id="up-card-pay-btn">${direct ? 'Pagar con tarjeta / Hotmart' : 'Recargar con tarjeta 💳'}</button>
+          </div>
+        </div>` : ''}
+
+        <!-- Opción 3: Subir comprobante -->
+        ${hasUSDT ? `
+        <div class="up-option up-receipt">
+          <div class="up-option-header">
+            <span class="up-option-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </span>
+            <span class="up-option-title">Ya pagué: subir comprobante</span>
+          </div>
+          <div class="up-option-body">
+            <div class="file-upload-area" id="unified-receipt-area">
+              <input type="file" id="unified-receipt-img" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" />
+              <div class="file-upload-placeholder" id="unified-receipt-placeholder">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Toca para subir comprobante</span>
+                <span class="file-upload-hint">JPG, PNG, GIF, WEBP · máx 10 MB</span>
+              </div>
+              <img id="unified-receipt-preview" class="file-upload-preview" style="display:none;" alt="Vista previa del comprobante" />
+            </div>
+            <div class="up-field">
+              <label for="unified-receipt-txid">Referencia / TxID</label>
+              <input type="text" id="unified-receipt-txid" placeholder="Ej: TX123456ABCDEF" autocomplete="off" />
+            </div>
+            <div id="buy-unified-feedback" class="form-feedback" aria-live="polite"></div>
+          </div>
+        </div>` : ''}
+
+      </div>
+
+      ${hasUSDT ? `<button type="submit" class="btn btn-primary btn-full" id="unified-submit-btn">Enviar pedido</button>` : ''}
+    </form>`);
+
+  $('unified-form')?.addEventListener('submit', submitUnified);
+  $('up-card-pay-btn')?.addEventListener('click', () => {
+    closeModal('modal-buy-unified');
+    openBuyCard(id);
+  });
 
   openModal('modal-buy-unified');
   initUnifiedReceiptUpload();
-  loadUSDTPaymentInfo(); // Cargar QR Binance
+  if (hasUSDT) loadUnifiedPaymentInfo(); // Cargar QR Binance
+}
+
+/* ── Cargar datos de pago Binance para el modal unificado ────────── */
+async function loadUnifiedPaymentInfo() {
+  const qrWrap   = $('up-binance-qr-wrap');
+  const walletEl = $('up-binance-wallet');
+  const idEl     = $('up-binance-pay-id');
+  const dl       = $('up-download-qr');
+  try {
+    const cfg = await GET('/admin/config/payment', false);
+    const qrUrl = cfg.binance_qr_url || '';
+    if (walletEl) walletEl.textContent = cfg.binance_wallet || 'USDT';
+    if (idEl) idEl.textContent = cfg.binance_pay_id || 'Contacta al admin';
+    if (qrWrap) {
+      qrWrap.innerHTML = qrUrl
+        ? `<img src="${esc(qrUrl)}" alt="QR Binance Pay" class="up-qr">`
+        : `<div class="up-qr-placeholder">QR no disponible</div>`;
+    }
+    if (dl && qrUrl) { dl.href = qrUrl; dl.hidden = false; }
+  } catch {
+    if (qrWrap) qrWrap.innerHTML = `<div class="up-qr-placeholder">No disponible</div>`;
+    if (idEl) idEl.textContent = 'Contacta al admin';
+  }
 }
 
 /* ── Subir recibo unificado ──────────────────────────────────────── */
 function initUnifiedReceiptUpload() {
-  const area       = $('unified-receipt-area')   || $('unified-receipt-placeholder');
-  const input      = $('unified-receipt-img');
-  const preview    = $('unified-receipt-preview');
+  const area        = $('unified-receipt-area') || $('unified-receipt-placeholder');
+  const input       = $('unified-receipt-img');
+  const preview     = $('unified-receipt-preview');
   const placeholder = $('unified-receipt-placeholder');
 
   if (!area || !input) return;
 
-  area.addEventListener('click', () => input?.click());
+  area.addEventListener('click', e => {
+    if (e.target === input) return; // evitar bucle al abrir el selector
+    input.click();
+  });
 
   area.addEventListener('dragover', e => { e.preventDefault(); area.classList.add('drag-over'); });
   area.addEventListener('dragleave', () => area.classList.remove('drag-over'));
@@ -1380,11 +1413,18 @@ function initUnifiedReceiptUpload() {
   });
 
   function handleUnifiedReceiptFile(file) {
+    if (!/^image\//.test(file.type)) {
+      feedback('buy-unified-feedback', 'Solo se permiten imágenes (JPG, PNG, GIF, WEBP).', true);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      feedback('buy-unified-feedback', 'La imagen supera el máximo de 10 MB.', true);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = e => {
-      preview.src = e.target.result;
-      preview.style.display = 'block';
-      placeholder.style.display = 'none';
+      if (preview) { preview.src = e.target.result; preview.style.display = 'block'; }
+      if (placeholder) placeholder.style.display = 'none';
     };
     reader.readAsDataURL(file);
   }
@@ -1394,24 +1434,34 @@ function initUnifiedReceiptUpload() {
 async function submitUnified(e) {
   e.preventDefault();
   if (!_buyUnified) return;
-  const txid = $('unified-receipt-txid').value.trim();
+  const txid = $('unified-receipt-txid')?.value.trim() || '';
   const fileInput = $('unified-receipt-img');
+  const file = fileInput?.files?.[0];
   clearFb('buy-unified-feedback');
-  const btn = e.submitter; btn.disabled = true; btn.textContent = 'Enviando...';
+  if (!txid && !file) {
+    feedback('buy-unified-feedback', 'Ingresa el TxID o sube un comprobante de pago.', true);
+    return;
+  }
+  const btn = e.submitter || $('unified-submit-btn');
+  if (btn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Enviando...';
+  }
 
   try {
     // 1. Subir comprobante si se seleccionó uno
-    if (fileInput.files[0]) {
+    if (file) {
       feedback('buy-unified-feedback', 'Subiendo comprobante...');
       const formData = new FormData();
-      formData.append('receipt', fileInput.files[0]);
+      formData.append('receipt', file);
       const uploadRes = await fetch('/api/store/upload-receipt', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${State.token}` },
         body: formData
       });
       const uploadData = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(uploadData.error || 'Error al subir imagen');
+      if (!uploadRes.ok) throw new Error(uploadData.error || uploadData.message || 'Error al subir imagen');
       _receiptUrl = uploadData.url;
     }
 
@@ -1423,7 +1473,7 @@ async function submitUnified(e) {
   } catch (err) {
     feedback('buy-unified-feedback', err.message, true);
   } finally {
-    btn.disabled = false; btn.textContent = 'Enviar pedido';
+    if (btn) { btn.disabled = false; btn.textContent = 'Enviar pedido'; }
   }
 }
 

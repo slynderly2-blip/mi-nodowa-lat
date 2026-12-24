@@ -303,14 +303,34 @@ input, button, select, textarea { font-size: inherit; }
   flex-shrink: 0;
 }
 .topbar-verify svg { flex-shrink: 0; }
-.topbar-admin {
+/* Botón Admin en topbar */
+.btn.topbar-admin {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
   flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--violet-dim);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  color: var(--violet);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
 }
-.topbar-admin svg { flex-shrink: 0; }
+.btn.topbar-admin svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.btn.topbar-admin:hover:not(:disabled) {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: #fff;
+}
+.btn.topbar-admin:active { transform: scale(0.97); }
 
 .topbar-balance .balance-icon {
   color: var(--warning);
@@ -2234,7 +2254,7 @@ input::placeholder { color: var(--text-muted); }
   .topbar-actions { gap: 6px; }
   .topbar-balance { padding: 4px 8px; font-size: 0.8rem; max-width: 40vw; }
   .topbar-verify,
-  .topbar-admin { display: none; } /* la verificación está en Perfil y Billetera */
+  .btn.topbar-admin { display: none; } /* la verificación está en Perfil y Billetera */
   .main-content { padding: 14px 12px 30px; }
 
   .econ-balances { grid-template-columns: 1fr 1fr; }
@@ -2364,5 +2384,158 @@ input::placeholder { color: var(--text-muted); }
   transition: background 0.15s, transform 0.15s;
 }
 #btn-exit-impersonate:hover { background: #b45309; transform: translateY(-1px); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   COMPRA UNIFICADA (modal de pago)
+   ═══════════════════════════════════════════════════════════════════════════ */
+#modal-buy-unified .modal { max-width: 440px; }
+
+.unified-payment-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.up-option {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.up-option-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.up-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: var(--violet-dim);
+  color: var(--violet);
+}
+
+.up-binance .up-option-icon {
+  background: var(--teal-dim);
+  color: var(--teal);
+}
+
+.up-card .up-option-icon {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.up-option-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 0;
+  flex: 1;
+}
+
+.up-option-total {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.up-option-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.up-qr-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border);
+}
+
+.up-qr {
+  width: 150px;
+  height: 150px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.up-qr-placeholder {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.up-binance-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.up-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.up-info-label { color: var(--text-muted); }
+
+.up-info-value {
+  color: var(--text-primary);
+  font-weight: 700;
+  text-align: right;
+  word-break: break-word;
+}
+
+.up-download-qr {
+  align-self: flex-start;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--violet);
+}
+
+.up-option-text {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.up-receipt .file-upload-area { margin-bottom: 0; }
+
+.up-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.up-field label { margin-bottom: 0; }
+
+#modal-buy-unified .form-feedback {
+  margin-top: 0;
+  min-height: 0;
+}
+
+#modal-buy-unified .form-feedback:empty { display: none; }
+
+#unified-submit-btn { margin-top: 2px; }
 
 /* Cuando hay banner activo, bajar el resto de la UI */
