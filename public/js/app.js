@@ -1248,12 +1248,17 @@ function openBuyUnified(id) {
   clearFb('buy-unified-feedback');
 
   const card = cardAvailability();
-  const direct = !!item.hotmart_url;
+  const hotmartUrl = String(item.hotmart_url || '').trim();
+  let hasHotmart = false;
+  try { hasHotmart = /^https?:$/.test(new URL(hotmartUrl).protocol); } catch { hasHotmart = false; }
   const hasUSDT = Number(item.price_usdt) > 0;
-  const cardUsd = card.enabled ? cardPriceUsd(item) : 0;
-  const hasCard = card.enabled && cardUsd > 0 && (direct || card.hasPackages);
+  const cardTotal = hasUSDT ? Math.round((Number(item.price_usdt) + cardFeeUsd()) * 100) / 100 : 0;
+  const hasPackagesCard = card.enabled && hasUSDT && card.hasPackages;
+  // El link de Hotmart se muestra siempre que el producto lo tenga, aunque la config de tarjeta esté deshabilitada.
+  const cardAvailable = hasHotmart || hasPackagesCard;
+  const cardTracked = card.enabled && hasUSDT && (hasHotmart || card.hasPackages);
 
-  if (!hasUSDT && !hasCard) {
+  if (!hasUSDT && !cardAvailable) {
     _buyUnified = null;
     toast('Este artículo no tiene un método de pago disponible', 'error');
     return;
@@ -1297,7 +1302,7 @@ function openBuyUnified(id) {
         </div>` : ''}
 
         <!-- Opción 2: Tarjeta / Hotmart -->
-        ${hasCard ? `
+        ${cardAvailable ? `
         <div class="up-option up-card">
           <div class="up-option-header">
             <span class="up-option-icon">
@@ -1306,12 +1311,14 @@ function openBuyUnified(id) {
                 <line x1="1" y1="10" x2="23" y2="10"/>
               </svg>
             </span>
-            <span class="up-option-title">${direct ? 'Tarjeta / Hotmart' : 'Recargar con tarjeta'}</span>
-            <span class="up-option-total">US$ ${cardUsd.toFixed(2)}</span>
+            <span class="up-option-title">${hasHotmart ? 'Tarjeta / Hotmart' : 'Recargar con tarjeta'}</span>
+            ${cardTotal > 0 ? `<span class="up-option-total">US$ ${cardTotal.toFixed(2)}</span>` : ''}
           </div>
           <div class="up-option-body">
             <p class="up-option-text">Paga de forma segura con tarjeta a través de Hotmart. Tu compra se acredita automáticamente al confirmarse el pago.</p>
-            <button type="button" class="btn btn-card btn-full" id="up-card-pay-btn">${direct ? 'Pagar con tarjeta / Hotmart' : 'Recargar con tarjeta 💳'}</button>
+            ${cardTracked
+              ? `<button type="button" class="btn btn-card btn-full" id="up-card-pay-btn">${hasHotmart ? 'Pagar con tarjeta / Hotmart' : 'Recargar con tarjeta 💳'}</button>`
+              : `<a href="${esc(hotmartUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-card btn-full" id="up-hotmart-link">Pagar en Hotmart</a>`}
           </div>
         </div>` : ''}
 
