@@ -35,4 +35,14 @@ module.exports = {
   rateLimit: {
     addonRpm: parseInt(process.env.RATE_LIMIT_ADDON_RPM || '120', 10),
   },
+
+  payments: {
+    publicUrl: (process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || '3001'}`).replace(/\/+$/, ''),
+    cardEnabled: process.env.CARD_PAYMENTS_ENABLED !== 'false',
+    cardFeeUsd: (() => { const v = parseFloat(process.env.CARD_FEE_USD); return Number.isFinite(v) && v >= 0 ? v : 0.99; })(),
+    hotmart: {
+      hottok: process.env.HOTMART_HOTTOK || '',
+      webhookPath: '/api/payments/hotmart/webhook',
+    },
+  },
 };

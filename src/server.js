@@ -25,6 +25,7 @@ const usersRoutes     = require('./modules/users/users.routes');
 const adminRoutes     = require('./modules/admin/admin.routes');
 const delivRoutes     = require('./modules/deliveries/deliveries.routes');
 const addonRoutes     = require('./modules/addon/addon.routes');
+const paymentsRoutes  = require('./modules/payments/payments.routes');
 
 // ── Auto-seed ──────────────────────────────────────────────────────────────
 const { syncStoreCatalog } = require('./data/syncStoreCatalog');
@@ -84,6 +85,7 @@ async function start() {
   app.use('/api/admin',      adminRoutes);
   app.use('/api/deliveries', delivRoutes);
   app.use('/api/addon',      addonRoutes);
+  app.use('/api/payments',   paymentsRoutes);
 
   // 7. SPA fallback
   app.get('*', (_req, res) => {

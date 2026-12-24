@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS store_items (
   category     TEXT    NOT NULL,
   price_coins  INTEGER NOT NULL DEFAULT 0,
   price_usdt   REAL    NOT NULL DEFAULT 0.0,
+  price_bob    REAL    NOT NULL DEFAULT 0.0,
+  hotmart_url  TEXT    DEFAULT '',
   description  TEXT,
   icon_type    TEXT    DEFAULT 'gem',
   command      TEXT,
@@ -53,6 +55,8 @@ CREATE TABLE IF NOT EXISTS orders (
   item_id       TEXT    REFERENCES store_items(id) ON DELETE SET NULL,
   item_title    TEXT,
   price_usdt    REAL,
+  amount_bob    REAL    DEFAULT 0,
+  payment_method TEXT   DEFAULT 'USDT',
   give_coins    INTEGER DEFAULT 0,
   command       TEXT,
   txid          TEXT,
@@ -66,6 +70,28 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS idx_orders_username ON orders(username);
 CREATE INDEX IF NOT EXISTS idx_orders_status   ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created  ON orders(created_at);
+
+-- ─── PAGOS CON TARJETA (Hotmart / BOB) ──────────────────────────────
+CREATE TABLE IF NOT EXISTS card_payments (
+  id             TEXT    PRIMARY KEY,
+  order_id       TEXT    NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  user_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username       TEXT    NOT NULL,
+  item_id        TEXT,
+  item_title     TEXT,
+  amount_bob     REAL    NOT NULL DEFAULT 0,
+  provider       TEXT    NOT NULL DEFAULT 'hotmart',
+  provider_tx_id TEXT,
+  checkout_url   TEXT,
+  invoice_id     TEXT,
+  status         TEXT    NOT NULL DEFAULT 'PENDING'
+                         CHECK (status IN ('PENDING','PAID','FAILED','CANCELLED')),
+  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  paid_at        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_card_payments_order  ON card_payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_card_payments_tx     ON card_payments(provider_tx_id);
+CREATE INDEX IF NOT EXISTS idx_card_payments_status ON card_payments(status);
 
 -- ─── ENTREGAS ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS deliveries (

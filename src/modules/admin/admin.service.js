@@ -38,6 +38,9 @@ async function approveOrder(orderId, adminUsername) {
   // En ese caso, acreditar los NC AHORA directamente sin dejar delivery PENDING.
   // El jugador no necesita entrar al juego para recibir monedas web.
   const isCoinsOnly = (order.give_coins > 0) && !order.command?.trim();
+  const paymentMethod = order.payment_method || 'USDT';
+  const isCard = paymentMethod === 'CARD' || paymentMethod === 'CARD_BOB';
+  const methodLabel = isCard ? 'Tarjeta (US$)' : paymentMethod;
 
   let delId;
   await db.transaction(async () => {
@@ -50,8 +53,10 @@ async function approveOrder(orderId, adminUsername) {
       command:       order.command || '',
       giveCoins:     order.give_coins || 0,
       priceCoins:    0,
-      paymentMethod: 'USDT',
-      source:        isCoinsOnly ? 'STORE_USDT_AUTO' : 'STORE_USDT',
+      paymentMethod,
+      source:        isCoinsOnly
+        ? (isCard ? 'STORE_CARD_AUTO' : 'STORE_USDT_AUTO')
+        : (isCard ? 'STORE_CARD' : 'STORE_USDT'),
     });
 
     if (isCoinsOnly) {
@@ -66,7 +71,7 @@ async function approveOrder(orderId, adminUsername) {
       );
       await db.run(
         `INSERT INTO transactions (id, from_user, to_user, amount, type, note) VALUES (?, 'SYSTEM', ?, ?, 'COINS_PURCHASE', ?)`,
-        [genId('tx'), order.username, order.give_coins, `Recarga USDT: ${order.item_title}`]
+        [genId('tx'), order.username, order.give_coins, `Recarga ${methodLabel}: ${order.item_title}`]
       );
       await db.run(
         `INSERT INTO messages (id, from_user, to_user, subject, body, ref_id, ref_type) VALUES (?, 'SYSTEM', ?, ?, ?, ?, 'DELIVERY')`,
@@ -147,17 +152,17 @@ async function listAllItems(page = 1, limit = 50) {
 }
 
 async function createItem(data) {
-  const { id, name, category, price_coins, price_usdt, description, icon_type, command, give_coins, badge, sort_order } = data;
+  const { id, name, category, price_coins, price_usdt, price_bob, hotmart_url, description, icon_type, command, give_coins, badge, sort_order } = data;
   if (!id || !name || !category) throw new BadRequest('id, name y category requeridos');
-  await db.run(`INSERT INTO store_items (id, name, category, price_coins, price_usdt, description, icon_type, command, give_coins, badge, enabled, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    [id, name, category, price_coins||0, price_usdt||0, description||'', icon_type||'gem', command||'', give_coins||0, badge||'', sort_order||0]);
+  await db.run(`INSERT INTO store_items (id, name, category, price_coins, price_usdt, price_bob, hotmart_url, description, icon_type, command, give_coins, badge, enabled, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    [id, name, category, price_coins||0, price_usdt||0, price_bob||0, hotmart_url||'', description||'', icon_type||'gem', command||'', give_coins||0, badge||'', sort_order||0]);
   return { ok: true, id };
 }
 
 async function updateItem(id, data) {
   const item = await db.get('SELECT * FROM store_items WHERE id = ?', [id]);
   if (!item) throw new NotFound('Item no encontrado');
-  const fields = ['name','category','price_coins','price_usdt','description','icon_type','command','give_coins','badge','enabled','sort_order'];
+  const fields = ['name','category','price_coins','price_usdt','price_bob','hotmart_url','description','icon_type','command','give_coins','badge','enabled','sort_order'];
   const sets = []; const p = [];
   for (const f of fields) { if (data[f] !== undefined) { sets.push(`${f} = ?`); p.push(data[f]); } }
   if (!sets.length) throw new BadRequest('Nada que actualizar');

@@ -4,6 +4,7 @@ const multer = require('multer');
 const path   = require('path');
 const fs     = require('fs');
 const svc    = require('./admin.service');
+const cardSvc = require('../payments/card.service');
 const { requireAuth } = require('../auth/auth.middleware');
 
 function requireAdmin(req, res, next) {
@@ -51,12 +52,19 @@ router.post('/config',                requireAuth, requireAdmin, async (req, res
 // GET /api/admin/config/payment — público, solo expone datos de pago (QR, Pay ID, billetera)
 router.get('/config/payment', async (req, res, next) => {
   try {
-    const cfg = (await svc.getConfig()).config;
+    const config = (await svc.getConfig()).config;
+    const cardSettings = await cardSvc.getSettings();
     res.json({
       ok: true,
-      binance_pay_id: cfg.binance_pay_id || '',
-      binance_wallet: cfg.binance_wallet || 'USDT',
-      binance_qr_url: cfg.binance_qr_url || '',
+      binance_pay_id: config.binance_pay_id || '',
+      binance_wallet: config.binance_wallet || 'USDT',
+      binance_qr_url: config.binance_qr_url || '',
+      card_enabled: cardSettings.enabled,
+      card_configured: cardSettings.configured,
+      card_available: cardSettings.available,
+      card_fee_usd: cardSettings.feeUsd,
+      card_provider: 'hotmart',
+      hotmart_webhook_url: cardSvc.webhookUrl(),
     });
   } catch(e) { next(e); }
 });

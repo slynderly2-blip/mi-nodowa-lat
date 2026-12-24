@@ -9,6 +9,7 @@ const State = {
   token:   null,
   section: 'catalog',
   balance: { wallet: 0, bank: 0 },
+  cardConfig: null,
   catalog: { items: [], page: 0, hasMore: true, loading: false, loadError: false, category: 'all', search: '' },
   economy: { txFilter: 'all', txPage: 1 },
   adminOrders: { status: 'PENDING', page: 1 },
@@ -200,7 +201,8 @@ function initModals() {
     });
   });
   [['modal-login-close','modal-login'],['modal-buy-nc-close','modal-buy-nc'],
-   ['modal-buy-usdt-close','modal-buy-usdt'],['modal-wallet-action-close','modal-wallet-action'],
+   ['modal-buy-usdt-close','modal-buy-usdt'],['modal-buy-card-close','modal-buy-card'],
+   ['modal-wallet-action-close','modal-wallet-action'],
    ['modal-admin-user-close','modal-admin-user'],['modal-player-profile-close','modal-player-profile'],
   ].forEach(([btn, modal]) => {
     const b = $(btn);
@@ -838,9 +840,13 @@ function renderCatalogItems(items = State.catalog.items, append = false) {
     setHTML('items-grid', '<p class="empty-state">No hay productos en esta categoria.</p>');
     return;
   }
+  const card = cardAvailability();
   const cards = items.map(item => {
     const hasNC   = item.price_coins > 0;
     const hasUSDT = item.price_usdt  > 0;
+    const cardUsd = cardPriceUsd(item);
+    const direct  = card.enabled && !!item.hotmart_url;
+    const hasCard = card.enabled && cardUsd > 0 && (direct || card.hasPackages);
     return `<article class="item-card" data-id="${esc(item.id)}">
       ${item.badge ? `<span class="item-badge">${esc(item.badge)}</span>` : ''}
       <div class="item-card__name">${esc(item.name)}</div>
@@ -848,10 +854,12 @@ function renderCatalogItems(items = State.catalog.items, append = false) {
       <div class="item-card__prices">
         ${hasNC   ? `<span class="price-tag price-tag--nc">${fmt(item.price_coins)} NC</span>` : ''}
         ${hasUSDT ? `<span class="price-tag price-tag--usdt">$${item.price_usdt} USDT</span>`  : ''}
+        ${hasCard && direct ? `<span class="price-tag price-tag--bob">US$ ${cardUsd.toFixed(2)}</span>` : ''}
       </div>
       <div class="item-card__actions">
         ${hasNC   ? `<button class="btn btn-primary btn-sm btn-buy-nc" data-id="${esc(item.id)}">Comprar con NC</button>`   : ''}
         ${hasUSDT ? `<button class="btn btn-teal btn-sm btn-buy-usdt"  data-id="${esc(item.id)}">Pagar con USDT</button>`  : ''}
+        ${hasCard ? `<button class="btn btn-card btn-sm btn-buy-card" data-id="${esc(item.id)}">Comprar con tarjeta 💳</button>` : ''}
       </div>
     </article>`;
   }).join('');
@@ -871,6 +879,8 @@ function initCatalogSearch() {
     if (buyNC) return openBuyNC(buyNC.dataset.id);
     const buyUSDT = e.target.closest('.btn-buy-usdt');
     if (buyUSDT) return openBuyUSDT(buyUSDT.dataset.id);
+    const buyCard = e.target.closest('.btn-buy-card');
+    if (buyCard) return openBuyCard(buyCard.dataset.id);
   });
   $('catalog-pagination')?.addEventListener('click', e => {
     if (e.target.closest('#catalog-load-more')) loadCatalog(false);
@@ -1087,6 +1097,144 @@ async function submitUSDT(e) {
   }
 }
 
+/* ── Compra con tarjeta (Bolivia) ───────────────────────────────── */
+let _buyCard = null;
+
+function cardAvailability() {
+  const cc = State.cardConfig;
+  const enabled = !!(cc && cc.enabled);
+  const packages = enabled && Array.isArray(cc.packages) ? cc.packages : [];
+  return { enabled, packages, hasPackages: packages.length > 0 };
+}
+
+function cardFeeUsd() {
+  const cc = State.cardConfig;
+  const fee = cc ? Number(cc.fee_usd) : NaN;
+  return Number.isFinite(fee) && fee >= 0 ? fee : 0.99;
+}
+
+function isCardMethod(m) {
+  return m === 'CARD' || m === 'CARD_BOB';
+}
+
+function cardPriceUsd(item) {
+  const cc = State.cardConfig;
+  if (!cc || !cc.enabled) return 0;
+  if (Number(item.price_usdt) > 0) {
+    return Math.round((Number(item.price_usdt) + cardFeeUsd()) * 100) / 100;
+  }
+  return 0;
+}
+
+function openBuyCard(id) {
+  if (!State.user) { openLoginModal(); return; }
+  const item = State.catalog.items.find(i => i.id === id);
+  if (!item) return;
+  const card = cardAvailability();
+  if (!card.enabled) { toast('Pago con tarjeta no disponible', 'error'); return; }
+  const usd = cardPriceUsd(item);
+  if (!(usd > 0)) { toast('Pago con tarjeta no disponible', 'error'); return; }
+
+  const direct = !!item.hotmart_url;
+  if (!direct && !card.hasPackages) {
+    toast('Aún no hay paquetes de recarga con tarjeta configurados', 'error');
+    return;
+  }
+
+  _buyCard = direct ? id : null;
+  clearFb('buy-card-feedback');
+  $('card-email').value = '';
+
+  if (direct) {
+    setText('modal-buy-card-title', 'Comprar con tarjeta 💳');
+    setHTML('modal-buy-card-body', `
+      <div class="confirm-row"><span class="confirm-name">${esc(item.name)}</span></div>
+      ${item.description ? `<p class="confirm-desc">${esc(item.description)}</p>` : ''}
+      <div class="confirm-price">
+        <span>Total a pagar</span><span class="price-tag price-tag--bob">US$ ${usd.toFixed(2)}</span>
+      </div>`);
+  } else {
+    setText('modal-buy-card-title', 'Recargar NC con tarjeta 💳');
+    const needed = Number(item.price_coins) || 0;
+    const packages = card.packages;
+    let defaultId = packages[0]?.id;
+    if (needed > 0) {
+      const match = packages.find(p => Number(p.give_coins) >= needed);
+      defaultId = match ? match.id : packages[packages.length - 1]?.id;
+    }
+    const maxGive = Math.max(0, ...packages.map(p => Number(p.give_coins) || 0));
+    const shortfall = needed > 0 && maxGive < needed;
+    const opts = packages.map(p => {
+      const price = Number(p.price_usd) > 0 ? `US$ ${Number(p.price_usd).toFixed(2)}` : '—';
+      return `<option value="${esc(p.id)}"${p.id === defaultId ? ' selected' : ''}>${esc(p.name)} — ${price}</option>`;
+    }).join('');
+    setHTML('modal-buy-card-body', `
+      <div class="confirm-row"><span class="confirm-name">${esc(item.name)}</span></div>
+      ${needed > 0 ? `<p class="confirm-desc">Este artículo cuesta ${fmt(needed)} NC. Recarga Nodocoins con tarjeta y luego cómpralo con NC; lo que sobre queda en tu billetera.</p>` : ''}
+      <label for="card-package-select">Paquete de Nodocoins a recargar</label>
+      <select id="card-package-select">${opts}</select>
+      ${shortfall ? `<p class="form-help" style="font-size:0.78rem;color:#b45309;margin-top:-2px;">El paquete más grande no alcanza para este artículo; puedes recargar varias veces o pagar con USDT.</p>` : ''}
+      <p class="form-help" style="font-size:0.78rem;color:var(--text-muted);margin-top:-2px;">
+        Los NC se acreditan automáticamente en tu billetera cuando se confirma el pago.
+      </p>`);
+  }
+  openModal('modal-buy-card');
+}
+
+async function submitCard(e) {
+  e.preventDefault();
+  const select = $('card-package-select');
+  const itemId = select ? select.value : _buyCard;
+  if (!itemId) return;
+  clearFb('buy-card-feedback');
+  const email = $('card-email').value.trim();
+  const btn = $('card-pay-btn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Conectando con el pago seguro...';
+  try {
+    const d = await POST('/payments/card/create', { itemId, email });
+    if (!d.checkoutUrl) throw new Error('El pago no devolvió una URL de pago');
+    const url = new URL(d.checkoutUrl, window.location.origin);
+    if (!/^https?:$/.test(url.protocol)) throw new Error('URL de pago inválida');
+    closeModal('modal-buy-card');
+    toast('Redirigiendo al pago seguro...', 'info');
+    window.location.href = url.href;
+  } catch (err) {
+    feedback('buy-card-feedback', err.message, true);
+    btn.disabled = false;
+    btn.textContent = 'Comprar con tarjeta 💳';
+  }
+}
+
+async function handleCardReturn() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('pago') !== 'card') return;
+  const orderId = params.get('order');
+  if (!orderId) return;
+  window.history.replaceState(null, '', window.location.pathname);
+  if (!State.user) { toast('Inicia sesión para ver el estado de tu pago', 'info'); return; }
+
+  toast('Verificando tu pago con tarjeta...', 'info');
+  for (let i = 0; i < 10; i++) {
+    try {
+      const d = await GET(`/payments/card/status/${encodeURIComponent(orderId)}`);
+      if (d.status === 'PAID') {
+        toast(`Pago aprobado: ${d.itemTitle || 'compra'} (US$ ${Number(d.amountUsd || 0).toFixed(2)})`, 'success');
+        await refreshBalance();
+        renderTopbar();
+        return;
+      }
+      if (d.status === 'FAILED' || d.status === 'CANCELLED') {
+        toast('El pago no se completó.', 'error');
+        return;
+      }
+    } catch {}
+    await new Promise(r => setTimeout(r, 2500));
+  }
+  toast('Pago pendiente de confirmación. Se acreditará automáticamente al confirmarse.', 'info');
+}
+
 /* ── ECONOMÍA ───────────────────────────────────────────────────── */
 async function loadEconomy() {
   await refreshBalance(); renderTopbar();
@@ -1203,7 +1351,7 @@ async function loadOrders(page = 1) {
       <div class="order-card">
         <div class="order-card__info">
           <span class="order-card__name">${esc(o.item_title || o.item_id)}</span>
-          <span class="order-card__meta">${o.price_usdt ? `$${o.price_usdt} USDT` : `${fmt(o.price_coins)} NC`} · ${fmtDate(o.created_at)}</span>
+          <span class="order-card__meta">${isCardMethod(o.payment_method) ? `US$ ${Number(o.amount_bob || 0).toFixed(2)} tarjeta` : (o.price_usdt ? `$${o.price_usdt} USDT` : `${fmt(o.price_coins)} NC`)} · ${fmtDate(o.created_at)}</span>
           ${o.admin_note ? `<span class="order-card__note">${esc(o.admin_note)}</span>` : ''}
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -1658,11 +1806,43 @@ function initReceiptModal() {
 /* ── ADMIN: Config de pagos (sección dedicada) ──────────────────── */
 async function loadAdminPayments() {
   try {
-    const d   = await GET('/admin/config');
+    const [d, pay] = await Promise.all([
+      GET('/admin/config'),
+      GET('/admin/config/payment', false).catch(() => null),
+    ]);
     const cfg = d.config || {};
     const qrUrl     = cfg.binance_qr_url || '';
     const payId     = cfg.binance_pay_id || '';
     const walletTyp = cfg.binance_wallet  || '';
+
+    if (pay) {
+      State.cardConfig = {
+        ok: true,
+        enabled: !!pay.card_available,
+        configured: !!pay.card_configured,
+        fee_usd: Number.isFinite(Number(pay.card_fee_usd)) ? Number(pay.card_fee_usd) : 0.99,
+        provider: pay.card_provider || 'hotmart',
+        packages: State.cardConfig?.packages || [],
+      };
+      const webhookUrl = pay.hotmart_webhook_url || '';
+      let cardStatus;
+      if (!pay.card_configured) {
+        cardStatus = '❌ Falta configurar HOTMART_HOTTOK en el servidor (.env). Sin el hottok no se pueden verificar los pagos de Hotmart.';
+      } else if (!pay.card_enabled) {
+        cardStatus = '⚠️ Hotmart está configurado, pero los pagos con tarjeta están desactivados.';
+      } else if (!pay.card_available) {
+        cardStatus = '⚠️ Pagos con tarjeta desactivados globalmente en el servidor (CARD_PAYMENTS_ENABLED=false).';
+      } else {
+        cardStatus = '✅ Hotmart conectado. Los jugadores pagan en US$ con el checkout de Hotmart y el pedido se aprueba automáticamente por webhook.';
+      }
+      setHTML('payments-card-status', `
+        <div style="padding:10px 12px;border-radius:8px;background:var(--bg-elevated);border:1px solid var(--border);line-height:1.5;">
+          ${esc(cardStatus)}
+          ${webhookUrl ? `<div style="margin-top:8px;"><strong>Webhook (Hotmart v2.0.0):</strong><br><code style="font-size:0.75rem;word-break:break-all;">${esc(webhookUrl)}</code></div>` : ''}
+        </div>`);
+      if ($('payments-card-fee')) $('payments-card-fee').value = pay.card_fee_usd ?? '';
+      if ($('payments-card-enabled')) $('payments-card-enabled').checked = !!pay.card_enabled;
+    }
 
     // Preview actual
     setHTML('payments-config-preview', `
@@ -1708,6 +1888,26 @@ function initAdminPayments() {
   });
   qrInput?.addEventListener('change', () => {
     if (qrInput.files[0]) _previewQrFile(qrInput.files[0], qrPreview, qrHolder);
+  });
+
+  $('payments-card-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    clearFb('payments-card-feedback');
+    const btn = e.submitter;
+    if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
+    try {
+      const fee = parseFloat($('payments-card-fee').value);
+      if (!Number.isFinite(fee) || fee < 0) throw new Error('Recargo inválido');
+      await POST('/admin/config', { key: 'card_fee_usd', value: String(fee) });
+      await POST('/admin/config', { key: 'card_enabled', value: $('payments-card-enabled').checked ? '1' : '0' });
+      feedback('payments-card-feedback', 'Configuración guardada');
+      toast('Configuración de tarjeta actualizada', 'success');
+      await loadAdminPayments();
+    } catch (err) {
+      feedback('payments-card-feedback', err.message, true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Guardar tarjeta'; }
+    }
   });
 
   $('payments-config-form')?.addEventListener('submit', async e => {
@@ -1782,7 +1982,7 @@ async function loadAdminOrders(page = 1) {
       return `<div class="admin-order-card">
         <div class="admin-order-card__info">
           <span class="admin-order-card__user">${esc(o.username)}</span>
-          <span class="admin-order-card__item">${esc(o.item_title || o.item_id)}${o.price_usdt ? ` · <strong>$${o.price_usdt} USDT</strong>` : ''}</span>
+          <span class="admin-order-card__item">${esc(o.item_title || o.item_id)}${isCardMethod(o.payment_method) ? ` · <strong>US$ ${Number(o.amount_bob || 0).toFixed(2)} · Tarjeta</strong>` : (o.price_usdt ? ` · <strong>$${o.price_usdt} USDT</strong>` : '')}</span>
           <span class="admin-order-card__meta">${fmtDate(o.created_at)}</span>
           ${receiptHtml}
           ${o.admin_note ? `<span class="admin-order-card__note">Nota: ${esc(o.admin_note)}</span>` : ''}
@@ -1987,6 +2187,7 @@ async function loadAdminProducts(page = 1) {
           <div class="prod-table__name">
             <strong>${esc(item.name)}</strong>
             ${item.badge ? `<span class="prod-badge">${esc(item.badge)}</span>` : ''}
+            ${item.hotmart_url ? `<span class="prod-badge">Hotmart</span>` : ''}
             <code style="font-size:0.68rem;color:var(--text-muted)">${esc(item.id)}</code>
           </div>
           <span class="prod-table__cat">${esc(item.category)}</span>
@@ -2036,6 +2237,7 @@ function openItemModal(itemId, itemDirect) {
   $('item-form-category').value    = item?.category    ?? '';
   $('item-form-price-nc').value    = item?.price_coins ?? 0;
   $('item-form-price-usdt').value  = item?.price_usdt  ?? 0;
+  $('item-form-hotmart-url').value = item?.hotmart_url ?? '';
   $('item-form-give-coins').value  = item?.give_coins  ?? 0;
   $('item-form-command').value     = item?.command     ?? '';
   $('item-form-desc').value        = item?.description ?? '';
@@ -2055,6 +2257,7 @@ function openItemModal(itemId, itemDirect) {
         $('item-form-category').value    = found.category    ?? '';
         $('item-form-price-nc').value    = found.price_coins ?? 0;
         $('item-form-price-usdt').value  = found.price_usdt  ?? 0;
+        $('item-form-hotmart-url').value = found.hotmart_url ?? '';
         $('item-form-give-coins').value  = found.give_coins  ?? 0;
         $('item-form-command').value     = found.command     ?? '';
         $('item-form-desc').value        = found.description ?? '';
@@ -2082,6 +2285,7 @@ function initAdminProducts() {
       category:    $('item-form-category').value.trim(),
       price_coins: parseInt($('item-form-price-nc').value)    || 0,
       price_usdt:  parseFloat($('item-form-price-usdt').value) || 0,
+      hotmart_url: $('item-form-hotmart-url').value.trim(),
       give_coins:  parseInt($('item-form-give-coins').value)  || 0,
       command:     $('item-form-command').value.trim(),
       description: $('item-form-desc').value.trim(),
@@ -2276,14 +2480,28 @@ async function loadAdminSales() {
       GET('/admin/deliveries?status=DELIVERED&limit=100'),
     ]);
 
-    const usdtSales = (ordersRes.orders || []).map(o => ({
-      _type:  'USDT',
-      user:   o.username,
-      item:   o.item_title || o.item_id,
-      amount: `$${o.price_usdt}`,
-      nc:     o.give_coins > 0 ? `+${fmt(o.give_coins)} NC` : '',
-      date:   o.reviewed_at || o.created_at,
-    }));
+    const approvedOrders = ordersRes.orders || [];
+    const usdtSales = approvedOrders
+      .filter(o => !isCardMethod(o.payment_method))
+      .map(o => ({
+        _type:  'USDT',
+        user:   o.username,
+        item:   o.item_title || o.item_id,
+        amount: `$${o.price_usdt}`,
+        nc:     o.give_coins > 0 ? `+${fmt(o.give_coins)} NC` : '',
+        date:   o.reviewed_at || o.created_at,
+      }));
+
+    const cardSales = approvedOrders
+      .filter(o => isCardMethod(o.payment_method))
+      .map(o => ({
+        _type:  'CARD',
+        user:   o.username,
+        item:   o.item_title || o.item_id,
+        amount: `US$ ${Number(o.amount_bob || 0).toFixed(2)}`,
+        nc:     o.give_coins > 0 ? `+${fmt(o.give_coins)} NC` : '',
+        date:   o.reviewed_at || o.created_at,
+      }));
 
     const ncSales = (deliveriesRes.deliveries || [])
       .filter(d => (d.source === 'STORE_NC' || d.source === 'STORE_USDT_AUTO') && d.price_coins > 0)
@@ -2296,15 +2514,18 @@ async function loadAdminSales() {
         date:   d.delivered_at || d.created_at,
       }));
 
-    const all = [...usdtSales, ...ncSales].sort((a, b) => new Date(b.date) - new Date(a.date));
+    const all = [...usdtSales, ...cardSales, ...ncSales].sort((a, b) => new Date(b.date) - new Date(a.date));
     let shown = _salesState.type === 'ALL' ? all
       : all.filter(s => s._type === _salesState.type);
 
     // Resumen
     const totalUsdt = usdtSales.reduce((s, o) => s + parseFloat(o.amount.replace('$','') || 0), 0);
+    const totalCard = cardSales.reduce((s, o) => s + parseFloat(o.amount.replace('US$','') || 0), 0);
     setHTML('admin-sales-summary', [
       ['Ventas USDT',    usdtSales.length,          'var(--teal)'],
       ['Ingresos USDT', `$${totalUsdt.toFixed(2)}`, 'var(--teal)'],
+      ['Ventas tarjeta', cardSales.length,          '#b45309'],
+      ['Ingresos tarjeta', `US$ ${totalCard.toFixed(2)}`, '#b45309'],
       ['Ventas con NC',  ncSales.length,            'var(--violet)'],
       ['Total ventas',   all.length,                'var(--text-primary)'],
     ].map(([label, val, color]) => `
@@ -2323,7 +2544,7 @@ async function loadAdminSales() {
           <span class="sale-row__date">${fmtDate(s.date)}</span>
         </div>
         <div class="sale-row__right">
-          <span class="sale-row__amount ${s._type === 'USDT' ? 'sale-usdt' : 'sale-nc'}">${esc(s.amount)}</span>
+          <span class="sale-row__amount ${s._type === 'USDT' ? 'sale-usdt' : s._type === 'CARD' ? 'sale-bob' : 'sale-nc'}">${esc(s.amount)}</span>
           ${s.nc ? `<span class="sale-row__nc">${esc(s.nc)}</span>` : ''}
           <span class="sale-type-badge sale-type--${s._type.toLowerCase()}">${s._type}</span>
         </div>
@@ -2392,10 +2613,14 @@ function renderPagination(containerId, cur, total, onPage) {
 
 /* ── Init ───────────────────────────────────────────────────────── */
 async function init() {
-  // Cargar catálogo en paralelo con la sesión — es endpoint público
-  const catalogReady = loadCatalog();
+  const cardReady = GET('/payments/card/config', false)
+    .then(c => { State.cardConfig = c; })
+    .catch(() => { State.cardConfig = null; });
 
   await restoreSession();
+  await cardReady;
+  // Cargar catálogo en paralelo con el saldo
+  const catalogReady = loadCatalog();
   if (State.user) { await Promise.all([refreshBalance(), fetchUnread()]); }
 
   // Esperar que el catálogo termine antes de renderizar el nav (para badges, etc.)
@@ -2425,6 +2650,7 @@ async function init() {
 
   $('modal-buy-nc-confirm')?.addEventListener('click', confirmBuyNC);
   $('usdt-form')?.addEventListener('submit', submitUSDT);
+  $('card-form')?.addEventListener('submit', submitCard);
   $('wallet-action-form')?.addEventListener('submit', submitWalletAction);
   $('admin-user-form')?.addEventListener('submit', submitAdminUser);
 
@@ -2462,6 +2688,7 @@ async function init() {
   setText('topbar-title', 'Catálogo');
 
   checkImpersonateRestore();
+  await handleCardReturn();
 }
 
 document.addEventListener('DOMContentLoaded', init);

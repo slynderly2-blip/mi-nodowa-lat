@@ -237,6 +237,7 @@
               <div class="filter-tabs" id="admin-sales-tabs">
                 <button class="tab-btn active" data-type="ALL">Todas</button>
                 <button class="tab-btn" data-type="USDT">USDT</button>
+                <button class="tab-btn" data-type="CARD">Tarjeta</button>
                 <button class="tab-btn" data-type="NC">NC</button>
               </div>
             </div>
@@ -284,6 +285,31 @@
               </div>
               <button type="submit" class="btn btn-primary" style="margin-top:4px;">Guardar configuración</button>
               <p class="form-feedback" id="payments-config-feedback" aria-live="polite"></p>
+            </form>
+          </div>
+
+          <div class="card mt-4">
+            <div class="card-header">
+              <h2 class="card-title">Pago con tarjeta vía Hotmart (USD)</h2>
+            </div>
+            <div id="payments-card-status" style="margin-bottom:16px;font-size:0.85rem;color:var(--text-secondary);">
+              <span style="color:var(--text-muted)">Cargando...</span>
+            </div>
+            <p class="form-help" style="font-size:0.78rem;color:var(--text-muted);margin:0 0 12px;">
+              Los artículos con <strong>Link de pago Hotmart</strong> se cobran directo en su oferta. Para los demás, el jugador recarga NC con un paquete que tenga link de Hotmart (Productos → Link de pago Hotmart).
+            </p>
+            <form id="payments-card-form" class="modal-form" novalidate style="max-width:480px;">
+              <label for="payments-card-fee">Recargo por tarjeta (US$)</label>
+              <input type="number" id="payments-card-fee" min="0" step="0.01" placeholder="0.99" />
+              <p class="form-help" style="font-size:0.78rem;color:var(--text-muted);margin-top:-4px;">
+                Se suma al precio en USDT de cada artículo o paquete (ej. $5.00 + $0.99 = US$ 5.99). Debe coincidir con la oferta en USD configurada en Hotmart.
+              </p>
+              <label style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer;">
+                <input type="checkbox" id="payments-card-enabled" style="width:auto;" />
+                <span>Aceptar pagos con tarjeta</span>
+              </label>
+              <button type="submit" class="btn btn-primary" style="margin-top:10px;">Guardar tarjeta</button>
+              <p class="form-feedback" id="payments-card-feedback" aria-live="polite"></p>
             </form>
           </div>
         </section>
@@ -397,6 +423,24 @@
         <button type="submit" class="btn btn-primary btn-full">Enviar pedido</button>
       </form>
       <p class="form-feedback" id="buy-usdt-feedback" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <!-- Compra con tarjeta (Bolivia) -->
+  <div class="modal-backdrop" id="modal-buy-card" role="dialog" aria-modal="true" aria-labelledby="modal-buy-card-title" hidden>
+    <div class="modal">
+      <button class="modal-close" id="modal-buy-card-close" aria-label="Cerrar">&#x2715;</button>
+      <h2 class="modal-title" id="modal-buy-card-title">Comprar con tarjeta 💳</h2>
+      <div id="modal-buy-card-body"></div>
+      <form id="card-form" class="modal-form" novalidate>
+        <label for="card-email">Correo electrónico</label>
+        <input type="email" id="card-email" autocomplete="email" required placeholder="tucorreo@ejemplo.com" />
+        <p class="modal-subtitle" style="font-size:0.8rem;">
+          Serás redirigido a la página de pago seguro con tarjeta en dólares (US$). Al confirmarse el pago, tu compra o recarga se acredita automáticamente.
+        </p>
+        <button type="submit" class="btn btn-card btn-full" id="card-pay-btn">Comprar con tarjeta 💳</button>
+      </form>
+      <p class="form-feedback" id="buy-card-feedback" aria-live="polite"></p>
     </div>
   </div>
 
@@ -530,6 +574,11 @@
         </div>
         <label for="item-form-command">Comando (usa {player})</label>
         <input type="text" id="item-form-command" placeholder="lp user {player} parent set vip" />
+        <label for="item-form-hotmart-url">Link de pago Hotmart (opcional)</label>
+        <input type="url" id="item-form-hotmart-url" placeholder="https://pay.hotmart.com/XXXX" />
+        <p class="form-help" style="font-size:0.78rem;color:var(--text-muted);margin-top:-4px;">
+          Pega el link de pago de la oferta (pay.hotmart.com). Si lo dejas vacío, este artículo se puede pagar con tarjeta recargando NC. El precio en USDT + recargo debe coincidir con la oferta en USD de Hotmart.
+        </p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <div><label for="item-form-badge">Badge</label><input type="text" id="item-form-badge" placeholder="Popular..." /></div>
           <div><label for="item-form-order">Orden (sort)</label><input type="number" id="item-form-order" min="0" placeholder="0" /></div>
@@ -540,6 +589,6 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=20261201-login"></script>
+  <script src="/js/app.js?v=20261224-usd"></script>
 </body>
 </html>

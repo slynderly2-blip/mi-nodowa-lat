@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS store_items (
   category TEXT NOT NULL,
   price_coins INTEGER NOT NULL DEFAULT 0,
   price_usdt DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+  price_bob DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+  hotmart_url TEXT DEFAULT '',
   description TEXT,
   icon_type TEXT DEFAULT 'gem',
   command TEXT,
@@ -41,6 +43,8 @@ CREATE TABLE IF NOT EXISTS orders (
   item_id TEXT REFERENCES store_items(id) ON DELETE SET NULL,
   item_title TEXT,
   price_usdt DOUBLE PRECISION,
+  amount_bob DOUBLE PRECISION DEFAULT 0,
+  payment_method TEXT DEFAULT 'USDT',
   give_coins INTEGER DEFAULT 0,
   command TEXT,
   txid TEXT,
@@ -53,6 +57,28 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE INDEX IF NOT EXISTS idx_orders_username ON orders(username);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+
+-- ─── PAGOS CON TARJETA (Hotmart / BOB) ─────────────────────────────
+CREATE TABLE IF NOT EXISTS card_payments (
+  id            TEXT PRIMARY KEY,
+  order_id      TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  user_id       BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  username      TEXT NOT NULL,
+  item_id       TEXT,
+  item_title    TEXT,
+  amount_bob    DOUBLE PRECISION NOT NULL DEFAULT 0,
+  provider      TEXT NOT NULL DEFAULT 'hotmart',
+  provider_tx_id TEXT,
+  checkout_url  TEXT,
+  invoice_id    TEXT,
+  status        TEXT NOT NULL DEFAULT 'PENDING'
+                CHECK (status IN ('PENDING','PAID','FAILED','CANCELLED')),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at       TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_card_payments_order  ON card_payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_card_payments_tx     ON card_payments(provider_tx_id);
+CREATE INDEX IF NOT EXISTS idx_card_payments_status ON card_payments(status);
 
 CREATE TABLE IF NOT EXISTS deliveries (
   id TEXT PRIMARY KEY,
@@ -205,8 +231,16 @@ INSERT INTO config (key, value) VALUES
   ('currency_name', 'Nodocoins'),
   ('currency_symbol', 'NC'),
   ('binance_pay_id', '1255344898'),
-  ('binance_wallet', 'USDT')
+  ('binance_wallet', 'USDT'),
+  ('bob_per_usd', '6.96'),
+  ('card_enabled', '1')
 ON CONFLICT (key) DO NOTHING;
+
+-- Migraciones incrementales para bases ya existentes
+ALTER TABLE store_items ADD COLUMN IF NOT EXISTS price_bob DOUBLE PRECISION NOT NULL DEFAULT 0.0;
+ALTER TABLE store_items ADD COLUMN IF NOT EXISTS hotmart_url TEXT DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'USDT';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS amount_bob DOUBLE PRECISION DEFAULT 0;
 
 -- Roster de jugadores reales (poblado por el addon cuando entran al servidor).
 -- Evita "usuarios fantasma": la web solo ofrece nombres que existen en Minecraft.
